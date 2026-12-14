@@ -28,6 +28,17 @@ class UiState {
 
     /** 最近收到的原始 JSON 消息（最新在前） */
     val receivedLines = mutableStateListOf<String>()
+
+    /** intervals.icu 同步配置（由 MainActivity 从 SharedPreferences 载入 / 写回） */
+    var intervalsKey by mutableStateOf("")
+    var intervalsAthlete by mutableStateOf("0")
+    var intervalsAuto by mutableStateOf(true)
+
+    /** App 是否内置了 intervals.icu 的 API key（内置时界面不再出现输入框） */
+    var intervalsBuiltin by mutableStateOf(false)
+
+    /** intervals.icu 同步状态文案（未配置 / 已配置 / 最近一次结果） */
+    var intervalsStatus by mutableStateOf("")
 }
 
 /** 传输页按钮的回调（由 MainActivity 提供实现） */
@@ -38,4 +49,6 @@ data class AppCallbacks(
     val onPickFolder: () -> Unit,
     val onReload: () -> Unit,
     val onDeleteDay: (String) -> Unit,
+    val onIntervalsConfig: (apiKey: String, athleteId: String, auto: Boolean) -> Unit,
+    val onIntervalsBackfill: () -> Unit,
 )

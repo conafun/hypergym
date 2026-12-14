@@ -12,6 +12,8 @@ yarn-error.log*
 *.keystore
 *.jks
 local.properties
+# intervals.icu 的 API key（本机私密文件，不入库；格式 api_key=xxxx）
+intervals.properties
 .gradle/
 build/
 .idea/

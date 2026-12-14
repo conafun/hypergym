@@ -429,6 +429,45 @@ class RecordStore private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * 只保留最近 [keep] 天（按日期升序保留最新的 keep 个）。
+     * **只删除 [synced] 里有的旧日期** —— 还没同步到 intervals.icu 的天不会被删，避免丢数据。
+     * 落盘失败时把内存里刚删的日期补回。
+     */
+    fun pruneToRecent(keep: Int, synced: Set<String>, onDone: (removed: List<String>, dayCount: Int, fileCount: Int) -> Unit) {
+        executor.submit {
+            val all = synchronized(days) { days.keys.toList().sorted() }
+            if (all.size <= keep) {
+                onDone(emptyList(), dayCount(), fileCount())
+                return@submit
+            }
+            val candidates = all.subList(0, all.size - keep)
+            val removedDays = mutableListOf<TrainingDay>()
+            val removed = mutableListOf<String>()
+            synchronized(days) {
+                for (d in candidates) {
+                    if (d in synced) {
+                        days.remove(d)?.let {
+                            removedDays.add(it)
+                            removed.add(d)
+                        }
+                    }
+                }
+            }
+            if (removed.isEmpty()) {
+                onDone(emptyList(), dayCount(), fileCount())
+                return@submit
+            }
+            val ok = persistAll()
+            if (!ok) {
+                synchronized(days) { for (td in removedDays) days[td.date] = td }
+                onDone(emptyList(), dayCount(), fileCount())
+            } else {
+                onDone(removed, dayCount(), fileCount())
+            }
+        }
+    }
+
     // ---------------- UI 读取 ----------------
 
     fun dayCount(): Int = synchronized(days) { days.size }

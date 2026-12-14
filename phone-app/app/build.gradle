@@ -7,6 +7,18 @@ def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 
+// ---- intervals.icu 的 API key：从本机文件读入，编进 BuildConfig（不进仓库）----
+// phone-app/intervals.properties 里写 api_key=xxxx，这个文件已在 .gitignore 里。
+def intervalsPropertiesFile = rootProject.file("intervals.properties")
+def intervalsProperties = new Properties()
+if (intervalsPropertiesFile.exists()) {
+    intervalsProperties.load(new FileInputStream(intervalsPropertiesFile))
+}
+def intervalsApiKey = intervalsProperties.getProperty('api_key', '')
+if (intervalsApiKey == '') {
+    println '==> intervals.icu API key 未配置（phone-app/intervals.properties 不存在或为空）'
+}
+
 // ---- 自动递增版本号：每次 release 构建自动 versionCode+1 / patch+1，并写回 version.properties ----
 def versionPropsFile = rootProject.file('version.properties')
 def versionProps = new Properties()
@@ -43,6 +55,8 @@ android {
         targetSdkVersion 30
         versionCode verCode
         versionName verName
+        // intervals.icu API key 内置（值来自本机 phone-app/intervals.properties，不入库）
+        buildConfigField "String", "INTERVALS_API_KEY", "\"${intervalsApiKey}\""
     }
 
     signingConfigs {
@@ -79,6 +93,7 @@ android {
     }
     buildFeatures {
         compose true
+        buildConfig true
     }
 }
 

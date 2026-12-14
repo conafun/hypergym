@@ -4,11 +4,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.hypergym.data.IntervalsSync
+import com.hypergym.data.PrHistory
 import com.hypergym.data.RecordStore
 import com.hypergym.data.StatsEngine
+import com.hypergym.data.TrainingDay
 import com.hypergym.ui.AppCallbacks
 import com.hypergym.ui.HyperGymApp
 import com.hypergym.ui.UiState
@@ -35,6 +40,9 @@ class MainActivity : ComponentActivity() {
     private val ui = UiState()
     private lateinit var recordStore: RecordStore
     private var lastKnownDays = -1
+    /** 输入 API key 时的防抖：停止输入 2.5s 后再触发补传，避免每敲一个字符就发一次请求 */
+    private val icuHandler = Handler(Looper.getMainLooper())
+    private val icuBackfillDebounce = Runnable { startupIntervalsSync() }
 
     private var nodeApi: NodeApi? = null
     private var messageApi: MessageApi? = null
@@ -63,6 +71,8 @@ class MainActivity : ComponentActivity() {
                             // 落盘成功后，把手里的 PR 全量表回传给手环（手环屏0 用它显示「PR xxkg」参考值）。
                             // 只在这一个时机触发：手环每发一次训练数据 = 一次双向交换，不额外加触发器。
                             sendPrSync(nodeId)
+                            // 同时把这一天推给 intervals.icu（配置了 API key 才做；后台线程，不阻塞手环链路）
+                            autoSyncToIntervals(r.date)
                         } else {
                             addLog("S06 ${r.reason}")
                         }
@@ -115,6 +125,13 @@ class MainActivity : ComponentActivity() {
         authApi = Wearable.getAuthApi(applicationContext)
         serviceApi = Wearable.getServiceApi(applicationContext)
         recordStore = RecordStore.get(this)
+        // intervals.icu 同步配置（API key 只存在手机本地 SharedPreferences，不进代码/日志）
+        val ic = IntervalsSync.loadConfig(this)
+        ui.intervalsKey = ic.apiKey
+        ui.intervalsAthlete = ic.athleteId
+        ui.intervalsAuto = ic.auto
+        ui.intervalsBuiltin = IntervalsSync.hasBuiltinKey()
+        updateIntervalsStatus()
 
         setContent {
             HyperGymApp(
@@ -137,6 +154,17 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
+                    onIntervalsConfig = { key, athlete, auto ->
+                        IntervalsSync.saveConfig(this, IntervalsSync.Config(key, athlete, auto))
+                        ui.intervalsKey = key
+                        ui.intervalsAthlete = athlete
+                        ui.intervalsAuto = auto
+                        updateIntervalsStatus()
+                        // 输入停下 2.5s 后，自动补传还没同步过的历史天（首次填好 key 即可生效）
+                        icuHandler.removeCallbacks(icuBackfillDebounce)
+                        if (key.isNotBlank() && auto) icuHandler.postDelayed(icuBackfillDebounce, 2500)
+                    },
+                    onIntervalsBackfill = { backfillIntervals() },
                 ),
             )
         }
@@ -178,6 +206,8 @@ class MainActivity : ComponentActivity() {
                 lastKnownDays = count
                 refreshDays()
                 updateStorageUi()
+                // 启动时补传还没同步到 intervals.icu 的天（含刚配置好 key 的第一次）
+                startupIntervalsSync()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
                     recordStore.shouldAutoPrompt()
                 ) {
@@ -341,7 +371,8 @@ class MainActivity : ComponentActivity() {
      * 手环上没出现的动作就不显示那一行。
      */
     private fun sendPrSync(nodeId: String) {
-        val prs = StatsEngine.bestWeights(recordStore.snapshotDays())
+        // 手机端只留最近 10 次后，PR 靠 PrHistory 这张「历史最高」表兜住（详见 PrHistory 的注释）
+        val prs = PrHistory.merged(this, recordStore.snapshotDays())
         if (prs.isEmpty()) {
             addLog("P18 暂无 PR 可下发（还没有带配重的记录）")
             return
@@ -355,6 +386,132 @@ class MainActivity : ComponentActivity() {
         messageApi?.sendMessage(nodeId, msg.toByteArray())
             ?.addOnSuccessListener { addLog("P18 已下发 PR 表（${prs.size} 项）") }
             ?.addOnFailureListener { addLog("P19 PR 表下发失败: ${it.message}") }
+    }
+
+    // ---------------- intervals.icu 同步 ----------------
+
+    /** 手机端只留最近这么多次训练（其余已同步到 intervals.icu 的会被裁掉） */
+    private val KEEP_RECENT_DAYS = 10
+
+    private fun updateIntervalsStatus(lastResult: String? = null) {
+        val cfg = IntervalsSync.loadConfig(this)
+        ui.intervalsStatus = when {
+            lastResult != null -> lastResult
+            cfg.apiKey.isBlank() -> "未配置 API key（填好即生效）"
+            !cfg.auto -> "自动同步关（可点「补传全部历史」）"
+            ui.intervalsBuiltin -> "API key 已内置 · 自动同步开 · 已同步 ${IntervalsSync.syncedDates(this).size} 天"
+            else -> "已配置 · 自动同步开 · 已同步 ${IntervalsSync.syncedDates(this).size} 天"
+        }
+    }
+
+    /**
+     * 手机端只保留最近 [KEEP_RECENT_DAYS] 次训练：
+     * 先把当前全部记录的最高重量归并进 PrHistory（PR 不随裁剪变低），
+     * 再删掉超出窗口、且**已经在 intervals.icu 同步成功**的旧日期（没同步过的不删）。
+     */
+    private fun prunePhoneToRecent() {
+        PrHistory.mergeAll(this, recordStore.snapshotDays())
+        val synced = IntervalsSync.syncedDates(this)
+        recordStore.pruneToRecent(KEEP_RECENT_DAYS, synced) { removed, _, _ ->
+            runOnUiThread {
+                if (removed.isNotEmpty()) {
+                    addLog("I05 已裁剪手机端旧记录 ${removed.size} 天（只留最近 $KEEP_RECENT_DAYS 次；这些天都已在 intervals.icu）")
+                    refreshDays()
+                    updateStorageUi()
+                }
+            }
+        }
+    }
+
+    /** 启动时补传「还没同步过」的天（比如刚填好 API key 的第一次），只同步漏掉的那些 */
+    private fun startupIntervalsSync() {
+        val cfg = IntervalsSync.loadConfig(this)
+        if (cfg.apiKey.isBlank() || !cfg.auto) return
+        val synced = IntervalsSync.syncedDates(this)
+        val missing = recordStore.snapshotDays().filter { it.date !in synced }.sortedBy { it.date }
+        if (missing.isEmpty()) {
+            prunePhoneToRecent()
+            return
+        }
+        Thread {
+            var okCount = 0
+            for (d in missing) {
+                val res = IntervalsSync.syncDay(d, cfg.apiKey, cfg.athleteId)
+                if (res.ok) {
+                    okCount++
+                    IntervalsSync.markSynced(this, d.date)
+                }
+                runOnUiThread {
+                    addLog(if (res.ok) "I01 已同步 ${d.date} → intervals.icu" else "I02 同步 ${d.date} 失败：${res.message}")
+                }
+            }
+            runOnUiThread {
+                addLog("I04 补传完成：$okCount / ${missing.size} 天")
+                updateIntervalsStatus("补传完成 $okCount / ${missing.size} 天")
+                prunePhoneToRecent()
+            }
+        }.start()
+    }
+
+    /** 手环数据落盘成功后自动调用：把这一天推给 intervals.icu（后台线程） */
+    private fun autoSyncToIntervals(date: String?) {
+        if (date == null) return
+        val cfg = IntervalsSync.loadConfig(this)
+        if (cfg.apiKey.isBlank()) {
+            addLog("I03 未配置 intervals.icu API key，跳过同步")
+            return
+        }
+        if (!cfg.auto) return
+        val day = recordStore.snapshotDays().firstOrNull { it.date == date } ?: return
+        Thread {
+            val res = IntervalsSync.syncDay(day, cfg.apiKey, cfg.athleteId)
+            runOnUiThread {
+                if (res.ok) {
+                    IntervalsSync.markSynced(this, date)
+                    addLog("I01 已同步 $date → intervals.icu（${day.records.size} 条记录）")
+                    updateIntervalsStatus("最近同步 $date 成功")
+                    prunePhoneToRecent()
+                } else {
+                    addLog("I02 同步 $date 失败：${res.message}")
+                    updateIntervalsStatus("最近同步 $date 失败：${res.message}")
+                }
+            }
+        }.start()
+    }
+
+    /** 把手机里的全部历史天逐天推给 intervals.icu（已存在的那天会被更新，不会重复新建） */
+    private fun backfillIntervals() {
+        val cfg = IntervalsSync.loadConfig(this)
+        if (cfg.apiKey.isBlank()) {
+            addLog("I03 未配置 intervals.icu API key，无法补传")
+            ui.intervalsStatus = "未配置 API key（填好即生效）"
+            return
+        }
+        val days = recordStore.snapshotDays().sortedBy { it.date }
+        if (days.isEmpty()) {
+            addLog("I03 没有可补传的训练记录")
+            return
+        }
+        ui.intervalsStatus = "正在补传 0 / ${days.size} …"
+        Thread {
+            var okCount = 0
+            for (d in days) {
+                val res = IntervalsSync.syncDay(d, cfg.apiKey, cfg.athleteId)
+                if (res.ok) {
+                    okCount++
+                    IntervalsSync.markSynced(this, d.date)
+                    runOnUiThread { addLog("I01 已同步 ${d.date} → intervals.icu") }
+                } else {
+                    runOnUiThread { addLog("I02 同步 ${d.date} 失败：${res.message}") }
+                }
+                runOnUiThread { ui.intervalsStatus = "正在补传 $okCount / ${days.size} …" }
+            }
+            runOnUiThread {
+                addLog("I04 补传完成：$okCount / ${days.size} 天")
+                updateIntervalsStatus("补传完成 $okCount / ${days.size} 天")
+                prunePhoneToRecent()
+            }
+        }.start()
     }
 
     // Manual test: phone → band direction

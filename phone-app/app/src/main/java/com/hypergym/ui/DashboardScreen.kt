@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hypergym.data.MuscleMap
+import com.hypergym.data.PrHistory
 import com.hypergym.data.PrRangePrefs
 import com.hypergym.data.StatsEngine
 import com.hypergym.data.TrainingDay
@@ -144,7 +145,9 @@ fun DashboardScreen(days: List<TrainingDay>, modifier: Modifier = Modifier) {
         }
     }
     // 各动作的历史最高重量（= PR）。始终基于全部历史，不随上方的 周/月/全部 切换变化。
-    val prBest = remember(sorted) { StatsEngine.bestWeights(sorted) }
+    // 手机端只留最近 10 次后，PR 用 PrHistory（持久化的「历史最高」）+ 当前记录的合并值
+    val prCtx = LocalContext.current
+    val prBest = remember(sorted, prCtx) { PrHistory.merged(prCtx, sorted) }
     var range by remember { mutableStateOf(StatsEngine.Range.WEEK) }
     var selected by remember(sorted) { mutableStateOf(sorted.lastOrNull()?.date ?: today) }
     var expanded by remember { mutableStateOf(false) }

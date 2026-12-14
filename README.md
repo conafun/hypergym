@@ -14,8 +14,8 @@
   <img src="https://img.shields.io/badge/手机-Android%20Kotlin%20Compose-blue" alt="Phone">
   <img src="https://img.shields.io/badge/数据传输-XMS%20Wearable%20SDK-orange" alt="Transport">
   <img src="https://img.shields.io/badge/动作库-1324个动作-red" alt="Exercises">
-  <img src="https://img.shields.io/badge/手机端-v3.1.21%20%2828%29-blue" alt="Phone version">
-  <img src="https://img.shields.io/badge/手环端-v1.0.71%20%2871%29-brightgreen" alt="Band version">
+  <img src="https://img.shields.io/badge/手机端-v3.1.24%20%2831%29-blue" alt="Phone version">
+  <img src="https://img.shields.io/badge/手环端-v1.0.73%20%2873%29-brightgreen" alt="Band version">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License">
 </p>
 
@@ -73,7 +73,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 - **手环端**（小米手环 10 Pro / Vela OS）：在手环上选择动作、记录每组重量和次数，长按历史记录一键发送到手机。
 - **手机端**（Android / HyperOS）：接收数据后，以暖橙白卡风格的现代 UI 展示训练统计、肌群分布、训练日记和 1324 个标准动作的教学库。
 
-当前版本：**手机端 v3.1.21**（versionCode 28） / **手环端 v1.0.71**（versionCode 71），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
+当前版本：**手机端 v3.1.24**（versionCode 31） / **手环端 v1.0.73**（versionCode 73），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
 
 > ⚠️ **手环 rpk 的签名方式已定死，禁止修改。**
 > 一旦 rpk 的签名与手机 APK 不一致，两个设备会**彻底无法通信**，而且这个问题**不留任何源码痕迹**。
@@ -186,18 +186,21 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 ![传输页](screenshots/transfer.png)
 
 - 蓝牙连接状态实时显示。
-- **P/S 调试码日志**，方便排查：**P 码 20 个（P01–P19，含 P02b）** 是互联链路，
-  **S 码 9 个（S01–S08，含 S02r）** 是本地存储（后端 / 载入 / 落盘 / 删除）。
-  两组逐条对照见 [`INTERCONNECT-GUIDE.md`](INTERCONNECT-GUIDE.md) §5。
+- **P/S/I 调试码日志**，方便排查：**P 码 20 个（P01–P19，含 P02b）** 是互联链路，
+  **S 码 9 个（S01–S08，含 S02r）** 是本地存储（后端 / 载入 / 落盘 / 删除），
+  **I 码 5 个（I01–I05）** 是 intervals.icu 同步（见下方「intervals.icu 同步」）。
+  三组逐条对照见 [`INTERCONNECT-GUIDE.md`](INTERCONNECT-GUIDE.md) §5。
 - **SAF 安全目录存储**（卸载重装数据不丢）为主，内部存储兜底。
 - 操作按钮：重连 / 测试发送（主色一行），清除 / 数据目录 / 重扫目录（白卡一行）。
   > **「清除」只清界面上的原始消息缓存，不会删除任何训练数据文件。**
+- **intervals.icu 同步卡片**：API key 已内置（无需填写），只剩「自动同步」开关与「补传全部历史」按钮；
+  下面三节讲它怎么工作。
 
 ---
 
 ## 手环端界面（Vela 快应用）
 
-手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.71**，versionCode 71）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
+手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.73**，versionCode 73）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
 
 <table>
 <tr>
@@ -225,7 +228,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 > 界面图按 `.ux` 源码还原（黑底 + 绿色主操作色），数据为示例；画布固定 **336 × 480 px**。
 > 屏幕本身**不显示页码指示器**，靠左右滑动切换。
 
-- **屏0 · 计划**：**两级菜单**——左半屏（x < 168px）上下滑动切换部位，右半屏上下滑动切换该部位下的动作（共 34 个动作，**在部位内循环**）；左右加减重量（按各动作步进，**到边界会绕回**另一头）；自重类动作最左端是「自重」档（48px，比数字的 64px 小一号，视觉大小对齐）；当前动作 52px、上一/下一动作各 20px 灰字（`#333333`）作上下文。
+- **屏0 · 计划**：**两级菜单**——左半屏（x < 168px）上下滑动切换部位，右半屏上下滑动切换该部位下的动作（共 36 个动作，**在部位内循环**）；左右加减重量（按各动作步进，**到边界会绕回**另一头）；自重类动作最左端是「自重」档（48px，比数字的 64px 小一号，视觉大小对齐）；当前动作 52px、上一/下一动作各 20px 灰字（`#333333`）作上下文。
   - 重量下方有一行 **PR 参考**（`PR 75kg`，**22px 纯白 / 行高 30px / 字重 600**，显示当前动作手机端记录的历史最高重量，四舍五入到 1 位小数）；
     该动作没有 PR 数据时整行隐藏。数据由手机在手环发送训练记录后**全量回传**，见
     [`INTERCONNECT-GUIDE.md`](INTERCONNECT-GUIDE.md) §6 的 `pr-sync`。
@@ -301,7 +304,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 | **权限** | 蓝牙（`BLUETOOTH` / `BLUETOOTH_ADMIN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`）+ 定位（老系统扫描需要） | — |
 | **动作库** | 1324 个动作随包分发：1324 条 JSON + 1324 个演示视频 + 1324 张图示 | — |
 | **手环端** | Vela OS 快应用（aiot-toolkit，`npm run release` 打包） | aiot-toolkit 2.0.5 |
-| **应用版本** | 手机 3.1.21 / versionCode 28 ｜ 手环 1.0.71 / versionCode 71 | — |
+| **应用版本** | 手机 3.1.24 / versionCode 31 ｜ 手环 1.0.73 / versionCode 73 | — |
 
 ---
 
@@ -311,6 +314,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 hypergym/
 ├── phone-app/                      # 手机端 Android 项目（Kotlin + Jetpack Compose）
 │   ├── version.properties          # 版本号（versionCode / Major / Minor / Patch）
+│   ├── intervals.properties        # intervals.icu API key（本机私密文件，.gitignore，不入库）
 │   └── app/
 │       ├── build.gradle            # 依赖与编译配置（compileSdk 36 / minSdk 21）
 │       ├── libs/
@@ -327,6 +331,8 @@ hypergym/
 │           │   │   ├── PrRangePrefs.kt    # PR「实际用范围」百分比的持久化
 │           │   │   ├── MuscleMap.kt       # 动作 → 肌群映射（查手环表 → 历史别名 → 关键词）
 │           │   │   ├── BandExercises.kt   # 【自动生成】手环动作表镜像，勿手改
+│           │   │   ├── IntervalsSync.kt   # intervals.icu 同步（映射 / 去重 / 上传）
+│           │   │   ├── PrHistory.kt       # 历史最高重量持久化（裁剪 10 次后 PR 仍正确）
 │           │   │   └── ExerciseLibrary.kt # 1324 动作库加载 + 中文翻译
 │           │   └── ui/
 │           │       ├── HyperGymApp.kt     # 根界面（5 Tab + 横向 Pager + 底栏）
@@ -350,10 +356,10 @@ hypergym/
 ├── miband10pro-trainer/            # 手环端 Vela 快应用（屏0~屏4 + 汇总页）
 │   ├── src/
 │   │   ├── app.ux                  # 应用入口
-│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.71、路由、features
+│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.73、路由、features
 │   │   ├── config-watch.json       # 手表端编译配置
 │   │   ├── common/
-│   │   │   ├── data.js             # 34 个动作定义（动作名 / 部位 / 重量范围 / 步进 / 自重档）
+│   │   │   ├── data.js             # 36 个动作定义（动作名 / 部位 / 重量范围 / 步进 / 自重档）
 │   │   │   ├── file-io.js          # training_data.json 读写（version 2：records + prs）
 │   │   │   └── interconnect-client.js  # @system.interconnect 封装（连接 / 收发 / B 码日志）
 │   │   ├── i18n/                   # 中英文案
@@ -419,7 +425,7 @@ export ANDROID_HOME=/path/to/android-sdk
 >
 > ⚠️ **`assembleRelease` 会先自增版本号再构建**：读 `version.properties` → `versionCode +1`、`patch +1`
 > → **写回文件** → 用新版本号构建。所以跑一次 release，产出的是**下一个版本**（例如仓库当前是
-> 3.1.21/28，跑完会得到 **3.1.22/29** 且 `version.properties` 已被改写）。
+> 3.1.24/31，跑完会得到 **3.1.25/32** 且 `version.properties` 已被改写）。
 > 日常出 debug 包不会自增；`build-debug.ps1 -Bump` 是另一套（走 `assembleDebug`，只 +1 一次）。
 
 ### 手环端（Vela 快应用）
@@ -548,9 +554,59 @@ npm run release  # 发布 rpk 包（必须用 release，见下方警告）
 - **删除联动**：日记页删除某天记录 → 内存索引移除 → 全量重写数据文件（失败则回滚内存），
   数据 / 肌群 / 日记三页立即刷新。
 
+### 手机端的存储窗口：只留最近 10 次
+
+手环只留 7 次（见上），手机端从 v3.1.24 起也只留**最近 10 次**（`KEEP_RECENT_DAYS = 10`）——
+但有一个硬前提：**只有已经成功同步到 intervals.icu 的旧日期才会被删**（`RecordStore.pruneToRecent`
+只删 `IntervalsSync.syncedDates()` 里有的日期），没同步过的天永远保留，所以不会丢数据。
+
+- 裁剪时机：每成功同步一天之后、补传全部完成之后
+- 裁剪前先把历史最高重量归并进 `PrHistory`（`SharedPreferences` 里的「动作 → 最高重量」小表）——
+  这样「PR」仍然是**全部历史**的最高，PR 卡片与回传手环的 `pr-sync` 不受裁剪影响
+- 日志里会记一条 `I05 已裁剪手机端旧记录 N 天`
+
 ---
 
-## 手环内置动作（34 个）
+### intervals.icu 同步（v3.1.24 起）
+
+手环「长按日期发送」→ 手机落盘成功 → **自动**把这一天推成 intervals.icu 的一条力量训练活动。
+手环端零改动；手机端失败不影响手环链路。
+
+**认证与配置**
+
+- 用 intervals.icu 的个人 API key（Basic auth：用户名固定 `API_KEY`，密码是 key），`athlete` 用 `0` 代表 key 本人
+- **API key 内置在 App 里**：`phone-app/intervals.properties`（`api_key=...`，已在 `.gitignore`，**不入库**）
+  在构建时被写进 `BuildConfig.INTERVALS_API_KEY`；传输页不再显示输入框，只剩「自动同步」开关与「补传全部历史」
+- 也兼容手动填写（若没内置：传输页仍会出现 API key / Athlete id 输入框，存本机 SharedPreferences）
+- 合规：按 [API Terms](https://www.intervals.icu/api-terms/) 只访问自己的数据、尊重限流（429 时失败并在下次重试）
+
+**数据映射**（规范：[OpenAPI `Activity.strength`](https://intervals.icu/api/v1/docs) / [Cadence strength 格式](https://wavio.co/cadence/strength-format)）
+
+| 我们的记录 | intervals.icu |
+|---|---|
+| 一天的 `records[]`（按日期） | 一条 `type: WeightTraining` 活动，`start_date_local: {date}T00:00:00` |
+| 活动级 `external_id` | `hypergym-{date}`（同一天重复发 → 先查当天有没有，有就 `PUT` 整体替换、没有就 `POST` 新建，永远只有一条） |
+| 同名动作的多条（不同重量） | **合并成一个 exercise**，每组带各自的 `kg` |
+| `weight` + `sets[].reps` | `sets: [{reps, kg}]`；自重动作 → `measure: "reps"` 不传 `kg` |
+| 动作 → `category` / `muscles` / `secondary` | 36 个动作的手工映射表（胸 chest / 肩 shoulders / 背 back / 腿 legs / 臂 arms / 核心 abs，肌肉用 intervals 的枚举） |
+| 哑铃动作 | 按**双手总重**记 → 不设 `implements`，`kg_lifted` 直接 = 重量 × 次数 |
+| `volume` | 不传（intervals 自己算 `kg_lifted`） |
+
+- **活动名** `力量训练 · 胸/腿/核心`；**描述**按部位分组的明细，例如
+  `卧推 · 70kg × 5,5,5,3 · 50kg × 10,10（2,260kg）` ＋ 总容量/动作数/组数/日期
+- 调用：`POST /api/v1/athlete/{id}/activities/manual`（新建）、`PUT /api/v1/activity/{id}`（更新）、
+  `GET /api/v1/athlete/{id}/activities?oldest=&newest=`（去重查询）
+- **触发时机**：手环记录落盘成功后（与回发 `pr-sync` 同一个位置）；启动时自动补传没同步过的历史天；
+  输入 API key 后停止输入 2.5 秒自动补传（防抖）
+- **日志码**：`I01` 已同步 / `I02` 失败 / `I03` 未配置或无可补传 / `I04` 补传完成 / `I05` 已裁剪手机端旧记录
+
+> ⚠️ 已知取舍：我们的记录只有日期，没有时刻、时长、RPE、心率 ——
+> 活动的开始时间固定落在当天 `00:00`，时长/负荷这类字段只能留空（intervals 里 `WeightTraining`
+> 默认对 CTL 贡献 0%，需要的话在它的 Settings → Fitness and fatigue 里调整）。
+
+---
+
+## 手环内置动作（36 个）
 
 来源：`miband10pro-trainer/src/common/data.js`（表里的顺序 = 手环上的实际呈现顺序：
 先按 `GROUP_ORDER` 排部位，部位内按 `DEFAULT_EXERCISES` 的声明顺序）。
@@ -575,6 +631,7 @@ npm run release  # 发布 rpk 包（必须用 release，见下方警告）
 | 背 | 高位划船 | 20 – 80 | 5 | |
 | 背 | 坐姿划船 | 20 – 80 | 2 | |
 | 背 | 俯身划船 | 20 – 80 | 5 | |
+| 背 | 杠铃划船 | 20 – 80 | 5 | |
 | 背 | 轨道划船 | 20 – 80 | 5 | |
 | 背 | 绳索面拉 | 20 – 60 | 2 | |
 | 背 | 引体向上 | 10 – 30 | 5 | ✓ |
@@ -582,6 +639,7 @@ npm run release  # 发布 rpk 包（必须用 release，见下方警告）
 | 腿 | 哑铃提踵 | 10 – 40 | 2 | |
 | 腿 | 哈克深蹲 | 20 – 90 | 5 | |
 | 腿 | 杠铃深蹲 | 40 – 80 | 5 | |
+| 腿 | 硬拉 | 20 – 100 | 10 | |
 | 腿 | 倒蹬 | 30 – 80 | 5 | |
 | 腿 | 髋外展 | 20 – 80 | 2 | |
 | 腿 | 髋内收 | 20 – 80 | 2 | |
@@ -589,12 +647,16 @@ npm run release  # 发布 rpk 包（必须用 release，见下方警告）
 | 腿 | 腿弯曲 | 40 – 80 | 5 | |
 | 腿 | 火箭推 | 20 – 60 | 5 | |
 | 臂 | 哑铃弯举 | 10 – 50 | 2 | |
-| 臂 | 牧师椅 | 10 – 60 | 2 | |
-| 核心 | 卷腹 | 10 – 30 | 5 | ✓ |
+| 臂 | 杠铃弯举 | 10 – 50 | 5 | |
+| 核心 | 卷腹 | 5 – 30 | 5 | ✓ |
 | 核心 | 罗马椅 | 10 – 30 | 5 | ✓ |
 
-**34 个动作 = 胸 6 · 肩 4 · 背 10 · 腿 10 · 臂 2 · 核心 2**（与 `GROUP_ORDER` 的部位顺序一致）；
+**36 个动作 = 胸 6 · 肩 4 · 背 11 · 腿 11 · 臂 2 · 核心 2**（与 `GROUP_ORDER` 的部位顺序一致）；
 其中 **4 个**动作带自重档：双杠臂屈伸、引体向上、卷腹、罗马椅。
+
+> **2026-11-14**：新增 **杠铃划船**（背，20 – 80kg，步进 5）、**杠铃弯举**（臂，10 – 50kg，步进 5）、
+> **硬拉**（腿，20 – 100kg，**步进 10kg** —— 20/30/…/100 共 9 档，步进比别粗，因为它是大重量复合动作）；
+> 移除 `牧师椅`（其历史记录已在 `LEGACY_ALIASES` 里归到「臂」）；卷腹下限 10 → 5kg。
 
 > **2026-10-15 的动作表调整**：新增 9 个（哑铃划船 / 哑铃飞鸟 / 哑铃推举 / 哑铃平举 / 哑铃弯举 /
 > 保加利亚蹲 / 哑铃提踵 / 绳索下压 / 绳索面拉）；移除 3 个（`哑铃`、`侧平举`、`面拉` —— 后者即
@@ -743,6 +805,53 @@ mipmap-anydpi-v26/
 ---
 
 ## 更新记录
+
+### 手机端 v3.1.24（versionCode 31） ｜ 手环端 v1.0.73（versionCode 73）
+
+**新增：手环数据落盘后自动同步到 intervals.icu**
+
+- 收到手环的训练记录并落盘成功后，自动把这一天转成 intervals.icu 的一条 `WeightTraining` 活动
+  （`strength.exercises[].sets[{reps, kg}]`；`external_id = hypergym-{date}` 去重，先查后 PUT/POST）
+- 36 个动作映射到 intervals 的 `category / muscles / secondary`；哑铃按**双手总重**（不设 implements）；
+  自重动作 `measure = reps`；活动名 `力量训练 · 胸/腿/核心`，描述按部位分组 + 详细组数重量 + 总容量
+- **API key 内置**（`phone-app/intervals.properties` → BuildConfig；该文件已 gitignore，不入库），
+  传输页不再需要输入；留了「自动同步」开关与「补传全部历史」按钮
+- **手机端只保留最近 10 次训练**：只裁「已成功同步到 intervals.icu」的旧日期；
+  裁剪前把历史最高归并进 `PrHistory`，PR 卡片与回传手环的 `pr-sync` 不受影响
+- 传输页日志新增 I 码：I01 已同步 / I02 失败 / I03 未配置 / I04 补传完成 / I05 已裁剪
+- 启动时自动补传未同步过的历史天；输入 key 后 2.5s 防抖补传
+- 验证：12 天测试数据实际推到 intervals.icu，`kg_lifted` 与手机端总容量一致；测试数据已全部删除
+
+### 手机端 v3.1.23（versionCode 30） ｜ 手环端 v1.0.73（versionCode 73）
+
+**手环端：动作表 35 → 36（新增杠铃划船 / 杠铃弯举，硬拉缩到 100、卷腹下限降到 5）**
+
+| 变更 | 动作 | 说明 |
+|---|---|---|
+| 新增 | **杠铃划船** | 背，20 – 80kg，步进 5（排在「俯身划船」之后） |
+| 新增 | **杠铃弯举** | 臂，10 – 50kg，步进 5 |
+| 移除 | **牧师椅** | 被「杠铃弯举」取代；旧记录已在 `LEGACY_ALIASES` 里归到「臂」，不会掉进「其他」 |
+| 改范围 | **硬拉** | 上限 120 → **100kg**（20/30/…/100 共 9 档） |
+| 改范围 | **卷腹** | 下限 10 → **5kg**（自重档不变） |
+
+部位分布变为 **胸 6 · 肩 4 · 背 11 · 腿 11 · 臂 2 · 核心 2 = 36 个**。
+
+> ⚠️ 提醒：表里现在同时有「**俯身划船**」（杠铃俯身划船）和「**杠铃划船**」—— 这两个是同一个动作，
+> 统计时会被拆成两条 PR。要不要把其中一个改名（比如「俯身划船」→「低位划船」，或删掉其中一条），
+> 你定，我照做。
+
+### 手机端 v3.1.22（versionCode 29） ｜ 手环端 v1.0.72（versionCode 72）
+
+**手环端：新增动作「硬拉」**
+
+- 部位 **腿**，重量 **20 – 120kg**，**步进 10kg**（20 / 30 / … / 120，共 11 档）。
+  步进比其它动作粗，是因为它是大重量复合动作，一档 10kg 更符合实际加重节奏
+- 位置：屏0「腿」里排在**杠铃深蹲**之后（同为杠铃复合动作，挨着更好找）
+- 手环动作表 34 → **35 个**（腿 10 → 11），手机端 `BandExercises.kt` 自动跟着生成；
+  分类走已有的关键词兜底，`硬拉 → 腿`，不需要额外配置
+- 没有改名/移除，所以不涉及 `LEGACY_ALIASES`
+
+> 想改范围的话只动 `data.js` 里那一行：`{ name: "硬拉", group: "腿", minWt: 20, maxWt: 120, step: 10 }`。
 
 ### 手机端 v3.1.21（versionCode 28） ｜ 手环端 v1.0.71（versionCode 71）
 
@@ -1127,7 +1236,7 @@ v3.1.14 的图标在垂直方向是居中的，但水平方向整体右移了 **
 | B-2 | **自动诊断挂在屏3 而不是屏4** | 在「历史」页会自动打印一次诊断日志，反而在「联调诊断」页不动 | `onSwiperChange` 里判断的是 `e.index === 3`，而诊断页是第 5 屏（下标 4） |
 | B-3 | **编辑重量不校验上限、也能减到 0** | 长按编辑时一直按 `+` 可以超出该动作的最大重量；非自重动作也能减到 0，显示成「自重」 | `incWt/decWt` 只夹了数组下标的下界，没夹 `maxWt` |
 | B-4 | **计次无上限** | `+` 按钮长按连续触发，手抖多按几下没盯住就记成 100 次 | `incCount` 无上限（`decCount` 有下限 1），`volume = 重量 × 次数` 无校验 —— 一条 100 次的记录会把当天容量抬得极高，直接影响统计与热力图颜色 |
-| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.71 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
+| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.73 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
 | B-6 | 界面图为按 `.ux` 源码还原的**示意图**，非真机截图 | — | 手环无法截图，图由源码尺寸/配色复刻 |
 
 **手机端**
