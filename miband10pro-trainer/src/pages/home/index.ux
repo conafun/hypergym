@@ -265,6 +265,8 @@
 import vibrator from '@system.vibrator'
 import prompt from '@system.prompt'
 import router from '@system.router'
+import brightness from '@system.brightness'
+import health from '@service.health'
 import dataModule from '../../common/data'
 import fileIO from '../../common/file-io'
 import icClient from '../../common/interconnect-client'
@@ -311,6 +313,13 @@ export default {
     this.int_records = {}
     this.int_prs = {}
     this.int_logPressTimer = null
+    // 整场信息（v1.0.74）：sessions[日期] = {start, end, hr: [[相对秒,bpm],…], interval: 5}
+    this.int_sessions = {}
+    this.int_session = null      // 正在进行的这一场：{date, start, end, hr}
+    this.int_hrTimer = null      // 每 5 秒一次的心率采样定时器
+    this.int_setStart = 0        // 当前这一组「进入个数页面」的时间戳
+    this.int_savedBright = null
+    this.int_savedBrightMode = null
     this._initPlan()
     this._syncRecList()
     this._loadAndRefresh()
@@ -325,6 +334,8 @@ export default {
     if (this.int_pressTimer) { clearTimeout(this.int_pressTimer); this.int_pressTimer = null }
     if (this.int_logPressTimer) { clearTimeout(this.int_logPressTimer); this.int_logPressTimer = null }
     if (this.int_dbgTimer) { clearTimeout(this.int_dbgTimer); this.int_dbgTimer = null }
+    this._stopHrSampling()
+    this._unlockScreen()
   },
 
   /* ===== 联调诊断 ===== */
@@ -373,7 +384,7 @@ export default {
     this.int_prs = prs
     this._updateExDisplay()   // 立刻刷新屏0 那行 PR
     // 落盘：与训练记录同一个文件、全量覆盖写，所以必须把 records 一起带上
-    fileIO.saveData({ records: this.int_records, prs: this.int_prs })
+    fileIO.saveData({ records: this.int_records, prs: this.int_prs, sessions: this.int_sessions })
     // saveData 会顺手把超过 7 次的旧记录裁掉（就地改 int_records），
     // 所以这里重建一次屏3 列表，免得刚被裁掉的那天还留在屏幕上
     this._buildLog()
@@ -448,6 +459,7 @@ export default {
       self.int_records = (state && state.records) || {}
       // PR 表由手机下发，本地只负责存下来并在屏0 显示（老文件没有该字段 → 空表 → 下次同步全量补齐）
       self.int_prs = (state && state.prs) || {}
+      self.int_sessions = (state && state.sessions) || {}
       self._buildLog()
       self._buildToday()
       self._updateExDisplay()
@@ -590,6 +602,7 @@ export default {
 
   addToPlan: function() {
     if (this.planItems.length >= 10) { prompt.showToast({ message: '\u5df2\u8fbe\u4e0a\u965010\u9879' }); return }
+    this._ensureSession()
     this.planItems.unshift({ ex: this.exCurrent, wt: this.wtCurrent, setsDone: 0, setRecords: [] })
     this.planCount = this.planItems.length
     this.planItems = this.planItems.slice()
@@ -628,6 +641,7 @@ export default {
 
   startCount: function(idx) {
     var item = this.planItems[idx]; if (!item) return
+    this.int_setStart = Date.now()   // 这一组：进入个数页面 = 开始
     this.isCounting = true
     this.countIdx = idx
     this.countEx = item.ex
@@ -644,9 +658,12 @@ export default {
     var item = this.planItems[this.countIdx]; if (!item) return
     var reps = this.countReps
     var volume = item.wt * reps
+    var doneMs = Date.now()
+    var startMs = this.int_setStart || doneMs
     if (!item.setRecords) item.setRecords = []
-    item.setRecords.push({ set: item.setRecords.length + 1, reps: reps, volume: volume, weight: item.wt })
+    item.setRecords.push({ set: item.setRecords.length + 1, reps: reps, volume: volume, weight: item.wt, start: startMs, done: doneMs })
     item.setsDone = (item.setsDone || 0) + 1
+    this.int_setStart = 0
     this.isCounting = false
     this.countIdx = -1
     this._syncRecList()
@@ -654,6 +671,7 @@ export default {
   },
 
   cancelCount: function() {
+    this.int_setStart = 0
     this.isCounting = false
     this.countIdx = -1
     this._syncRecList()
@@ -672,7 +690,15 @@ export default {
   _saveAndNavigate: function() {
     var self = this
     var now = new Date()
+    var endMs = Date.now()
     var dateStr = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate())
+    // 整场结束 = 点「结束」这一刻；session = {start, end, hr}
+    if (self.int_session) {
+      self.int_session.end = endMs
+      self.int_sessions[dateStr] = { start: self.int_session.start, end: endMs, hr: self.int_session.hr, interval: 5 }
+    }
+    self._stopHrSampling()
+    self._unlockScreen()
     if (!self.int_records[dateStr]) self.int_records[dateStr] = []
     for (var i = 0; i < self.planItems.length; i++) {
       var item = self.planItems[i]
@@ -682,7 +708,7 @@ export default {
         var s = item.setRecords[k]
         var w = s.weight || item.wt
         if (!byWeight[w]) byWeight[w] = []
-        byWeight[w].push({ set: s.set, reps: s.reps, volume: s.volume })
+        byWeight[w].push({ set: s.set, reps: s.reps, volume: s.volume, start: s.start, done: s.done })
       }
       var weights = Object.keys(byWeight)
       for (var wi = 0; wi < weights.length; wi++) {
@@ -701,8 +727,9 @@ export default {
         }
       }
     }
-    fileIO.saveData({ records: self.int_records, prs: self.int_prs }, function(success) {
+    fileIO.saveData({ records: self.int_records, prs: self.int_prs, sessions: self.int_sessions }, function(success) {
       if (success) {
+        self.int_session = null
         self.planItems = []; self.planCount = 0; self.planItems = self.planItems.slice()
         self.editingIdx = -1
         self._syncRecList()
@@ -713,6 +740,91 @@ export default {
         prompt.showToast({ message: '\u4fdd\u5b58\u5931\u8d25' })
       }
     })
+  },
+
+  // ===== 整场计时 + 心率采样（v1.0.74） =====
+
+  /** 第一次「添加动作」时开启整场（同一天已在进行的不重置） */
+  _ensureSession: function() {
+    var nowMs = Date.now()
+    var d = new Date(nowMs)
+    var today = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+    if (this.int_session && this.int_session.date === today) return
+    this.int_session = { date: today, start: nowMs, end: 0, hr: [] }
+    this._lockScreen()
+    this._startHrSampling()
+  },
+
+  _startHrSampling: function() {
+    var self = this
+    if (this.int_hrTimer) return
+    this._pollHr()
+    this.int_hrTimer = setInterval(function() { self._pollHr() }, 5000)
+  },
+
+  _stopHrSampling: function() {
+    if (this.int_hrTimer) { clearInterval(this.int_hrTimer); this.int_hrTimer = null }
+  },
+
+  /** 每 5 秒取一次最近的心率采样，记到当前 session.hr */
+  _pollHr: function() {
+    var self = this
+    if (!self.int_session) return
+    try {
+      health.getRecentSamples({
+        dataTypes: [health.DATA_TYPES.HEART_RATE],
+        success: function(res) {
+          try {
+            if (!self.int_session || !res || !res.length) return
+            var v = 0
+            for (var i = 0; i < res.length; i++) {
+              var it = res[i]
+              var dt = it && it.data !== undefined ? it.data : it
+              var val = (dt && typeof dt === 'object') ? dt.value : dt
+              if (typeof val === 'number' && val > 0) v = val
+            }
+            if (v > 0) {
+              var hr = self.int_session.hr
+              // [相对于整场开始的秒数, bpm] —— 用秒数而不是 13 位毫秒，消息小很多
+              var relSec = Math.max(0, Math.round((Date.now() - self.int_session.start) / 1000))
+              hr.push([relSec, Math.round(v)])
+              if (hr.length > 5000) hr.shift()
+            }
+          } catch (e) { }
+        },
+        fail: function() { }
+      })
+    } catch (e) { }
+  },
+
+  /** 训练期间保持屏幕常亮 + 亮度调暗一点（开始时记住原亮度，结束恢复） */
+  _lockScreen: function() {
+    var self = this
+    try {
+      brightness.getMode({ success: function(d) { self.int_savedBrightMode = d.mode } })
+      brightness.getValue({ success: function(d) { self.int_savedBright = d.value } })
+      setTimeout(function() {
+        try {
+          brightness.setKeepScreenOn({ keepScreenOn: true })
+          brightness.setMode({ mode: 0 })
+          brightness.setValue({ value: 80 })
+        } catch (e) { }
+      }, 150)
+    } catch (e) { }
+  },
+
+  _unlockScreen: function() {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: false })
+      if (this.int_savedBrightMode !== null && this.int_savedBrightMode !== undefined) {
+        brightness.setMode({ mode: this.int_savedBrightMode })
+      }
+      if (this.int_savedBright !== null && this.int_savedBright !== undefined) {
+        brightness.setValue({ value: this.int_savedBright })
+      }
+    } catch (e) { }
+    this.int_savedBrightMode = null
+    this.int_savedBright = null
   },
 
   onSwiperChange: function(e) {
@@ -813,6 +925,8 @@ export default {
     var recs = this.int_records[date]
     if (!recs || !recs.length) { prompt.showToast({ message: '无数据' }); return }
     var payload = { type: 'training-records', date: date, records: recs }
+    // 整场时间 + 心率（v1.0.74；老数据没有就是 null）
+    if (this.int_sessions && this.int_sessions[date]) payload.session = this.int_sessions[date]
     var self = this
     icClient.send(payload, function(ok, err) {
       if (ok) {

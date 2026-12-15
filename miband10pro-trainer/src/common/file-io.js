@@ -18,14 +18,23 @@ var STORAGE_PATH = 'internal://files/training_data.json'
  */
 var KEEP_SESSIONS = 7
 
-function pruneOldSessions(records) {
+function pruneOldSessions(records, sessions) {
   var dates = Object.keys(records)
-  if (dates.length <= KEEP_SESSIONS) return 0
-  dates.sort()
-  var drop = dates.length - KEEP_SESSIONS
-  for (var i = 0; i < drop; i++) delete records[dates[i]]
-  console.log('[file-io] 已裁剪 ' + drop + ' 次旧记录（保留最近 ' + KEEP_SESSIONS + ' 次）：' +
-    dates.slice(0, drop).join(', '))
+  var drop = 0
+  if (dates.length > KEEP_SESSIONS) {
+    dates.sort()
+    drop = dates.length - KEEP_SESSIONS
+    for (var i = 0; i < drop; i++) {
+      delete records[dates[i]]
+      if (sessions) delete sessions[dates[i]]
+    }
+    console.log('[file-io] 已裁剪 ' + drop + ' 次旧记录（保留最近 ' + KEEP_SESSIONS + ' 次）：' +
+      dates.slice(0, drop).join(', '))
+  }
+  // session（整场时间 + 心率）跟记录同生共死：没有对应记录日期的 session 也删掉
+  if (sessions && typeof sessions === 'object') {
+    for (var k in sessions) if (!records[k]) delete sessions[k]
+  }
   return drop
 }
 
@@ -53,6 +62,9 @@ var readBroken = false
  * 保存点不小心把磁盘上的 PR 表抹掉（这个文件是全量覆盖写）。
  */
 var cachedPrs = null
+
+/** 内存里已知的 sessions（日期 → {start, end, hr}）兜底缓存，同上 */
+var cachedSessions = null
 
 /** 「PR 表为空」时返回空对象，调用方不必再判空 */
 function normalizePrs(raw) {
@@ -83,18 +95,22 @@ function readData(callback) {
       }
       cachedPrs = normalizePrs(parsed && parsed.prs)
       var records = (parsed && parsed.records) || {}
+      var sessions = (parsed && parsed.sessions) || {}
+      cachedSessions = sessions
       // 启动就裁一次：上次运行攒下的旧记录不必等到下次保存才清
-      pruneOldSessions(records)
+      pruneOldSessions(records, sessions)
       callback({
         records: records,
-        prs: cachedPrs
+        prs: cachedPrs,
+        sessions: sessions
       })
     },
     fail: function() {
       // 文件不存在（首次使用）或读取失败：按空库处理。
       // 这里不置 readBroken —— 读取失败时后续保存仍会尝试写入，
       // 而写入本身若失败会走 callback(false)，不会造成静默覆盖。
-      callback({ records: {}, prs: {} })
+      cachedSessions = {}
+      callback({ records: {}, prs: {}, sessions: {} })
     }
   })
 }
@@ -113,16 +129,20 @@ function saveData(state, callback) {
     return
   }
   var records = (state && state.records) || {}
+  // 调用方没带 sessions 时用内存里的兜底，避免把已有的 session 抹掉
+  var sessions = (state && state.sessions) ? state.sessions : (cachedSessions || {})
   // 每次保存顺手裁一次（就地修改，调用方的 int_records 同步变短）
-  pruneOldSessions(records)
+  pruneOldSessions(records, sessions)
   // 调用方没带 prs 时用内存里的兜底，避免只关心记录的保存点把 PR 表抹掉
   var prs = state && state.prs ? normalizePrs(state.prs) : (cachedPrs || {})
   cachedPrs = prs
+  cachedSessions = sessions
   var data = {
     app: 'strength-trainer',
-    version: 2,
+    version: 3,
     records: records,
-    prs: prs
+    prs: prs,
+    sessions: sessions
   }
   file.writeText({
     uri: STORAGE_PATH,

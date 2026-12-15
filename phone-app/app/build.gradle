@@ -120,6 +120,9 @@ dependencies {
     // 视频播放：Media3 ExoPlayer（动作演示循环播放，硬解更流畅）
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-ui:1.4.1'
+
+    // 后台定时（每晚 22:00 同步小米运动健康 → intervals.icu）
+    implementation 'androidx.work:work-runtime-ktx:2.9.1'
 }
 
 // Vico 2.1.4 的 compose 模块传递依赖 core-ktx 1.16.0（其 AAR 元数据要求 AGP 8.6+），

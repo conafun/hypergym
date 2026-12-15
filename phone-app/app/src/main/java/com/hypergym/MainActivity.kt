@@ -10,6 +10,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.hypergym.data.IntervalsSync
+import com.hypergym.data.MiFitness
+import com.hypergym.data.MiWellnessScheduler
+import com.hypergym.data.MiWellnessSync
 import com.hypergym.data.PrHistory
 import com.hypergym.data.RecordStore
 import com.hypergym.data.StatsEngine
@@ -28,6 +31,7 @@ import com.xiaomi.xms.wearable.service.OnServiceConnectionListener
 import com.xiaomi.xms.wearable.service.ServiceApi
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -40,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private val ui = UiState()
     private lateinit var recordStore: RecordStore
     private var lastKnownDays = -1
+    private var miSyncing = false
     /** 输入 API key 时的防抖：停止输入 2.5s 后再触发补传，避免每敲一个字符就发一次请求 */
     private val icuHandler = Handler(Looper.getMainLooper())
     private val icuBackfillDebounce = Runnable { startupIntervalsSync() }
@@ -68,6 +73,16 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         if (r.ok) {
                             addLog("S05 已落盘 date=${r.date} | ${r.reason} | 共${r.dayCount}天 ${r.fileCount}个文件(${r.totalLines}行)")
+                            // 手环 v1.0.74 起会带整场时间 + 每组时间戳 + 整场心率，打一行确认收到了
+                            r.date?.let { d ->
+                                val se = recordStore.snapshotDays().firstOrNull { it.date == d }?.session
+                                if (se != null) {
+                                    val f = SimpleDateFormat("HH:mm", Locale.getDefault())
+                                    val timed = recordStore.snapshotDays().firstOrNull { it.date == d }
+                                        ?.records?.any { rec -> rec.sets.any { it.startMs != null } } == true
+                                    addLog("S05b 整场 ${f.format(Date(se.startMs))}–${f.format(Date(se.endMs))} · 心率 ${se.hr.size} 点" + (if (timed) " · 含每组时间" else ""))
+                                }
+                            }
                             // 落盘成功后，把手里的 PR 全量表回传给手环（手环屏0 用它显示「PR xxkg」参考值）。
                             // 只在这一个时机触发：手环每发一次训练数据 = 一次双向交换，不额外加触发器。
                             sendPrSync(nodeId)
@@ -165,6 +180,20 @@ class MainActivity : ComponentActivity() {
                         if (key.isNotBlank() && auto) icuHandler.postDelayed(icuBackfillDebounce, 2500)
                     },
                     onIntervalsBackfill = { backfillIntervals() },
+                    onMiLogin = { startActivity(Intent(this, XiaomiLoginActivity::class.java)) },
+                    onMiProbe = { probeMiFitness() },
+                    onMiShareProbe = { shareMiProbe() },
+                    onMiSyncNow = { syncMiWellness(3) },
+                    onMiBackfill = { syncMiWellness(30) },
+                    onMiAutoChange = { on ->
+                        MiWellnessSync.setAuto(this, on)
+                        if (on) {
+                            if (MiFitness.hasCreds(this)) MiWellnessScheduler.schedule(this)
+                        } else {
+                            MiWellnessScheduler.cancel(this)
+                        }
+                        refreshMiStatus()
+                    },
                 ),
             )
         }
@@ -221,8 +250,106 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshMiStatus()
         // 每次回到前台重扫数据目录：文件夹是数据源，外部新增/变更立即反映到展示页
         if (::recordStore.isInitialized) reloadFromDisk(forceLog = false)
+
+        // 小米运动健康：已登录 + 自动同步开启时
+        if (MiFitness.hasCreds(this) && MiWellnessSync.isAuto(this)) {
+            MiWellnessScheduler.schedule(this) // 确保每晚 22:00 的定时任务在
+            // 补跑：错过 22:00 的那次（今天还没成功同步过）→ 立即补一次；或刚登录后第一次
+            val lastDay = MiWellnessSync.lastSyncDay(this)
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            if (lastDay != MiWellnessSync.today() && (lastDay.isBlank() || hour >= 22)) {
+                syncMiWellness(3)
+            }
+        }
+    }
+
+    // ---------------- 小米运动健康（同步） ----------------
+
+    private fun refreshMiStatus() {
+        ui.miLogin = MiFitness.hasCreds(this)
+        ui.miAuto = MiWellnessSync.isAuto(this)
+        ui.miSyncInfo = MiWellnessSync.lastResultText(this)
+        if (ui.miLogin) {
+            if (ui.miStatus.startsWith("未登录") || ui.miStatus.isBlank() || ui.miStatus.startsWith("已登录")) {
+                val c = MiFitness.loadCreds(this)
+                ui.miStatus = "已登录（userId 尾号 ${c.userId.takeLast(4)}）"
+            }
+        } else {
+            ui.miStatus = "未登录小米账号"
+        }
+    }
+
+    /** 同步最近 [days] 天：小米云端 → intervals.icu Wellness（后台线程） */
+    private fun syncMiWellness(days: Int) {
+        if (!MiFitness.hasCreds(this)) {
+            addLog("W20 未登录小米账号，先点「登录小米账号」")
+            return
+        }
+        if (miSyncing) {
+            addLog("W20 小米同步正在进行中…")
+            return
+        }
+        miSyncing = true
+        ui.miSyncInfo = "正在同步最近 $days 天…"
+        addLog("W30 开始同步小米运动健康（最近 $days 天）→ intervals.icu")
+        Thread {
+            try {
+                val r = MiWellnessSync.sync(this, days) { s -> runOnUiThread { addLog("W31 $s") } }
+                runOnUiThread {
+                    addLog((if (r.ok) "W32 " else "W34 ") + r.message)
+                    miSyncing = false
+                    refreshMiStatus()
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    addLog("W34 同步失败: " + (t.message ?: t.javaClass.simpleName))
+                    miSyncing = false
+                    refreshMiStatus()
+                }
+            }
+        }.start()
+    }
+
+    /** 拉最近 3 天云端原始数据做探测（后台线程） */
+    private fun probeMiFitness() {
+        if (!MiFitness.hasCreds(this)) {
+            addLog("W20 未登录小米账号，先点「登录小米账号」")
+            return
+        }
+        ui.miStatus = "正在探测云端数据…"
+        addLog("W20 开始探测小米运动健康云端数据（最近 3 天）…")
+        Thread {
+            try {
+                val summary = MiFitness.probe(this, 3)
+                runOnUiThread {
+                    for (line in summary.split("\n")) addLog("W21 $line")
+                    ui.miStatus = "探测完成，结果已写入日志（可点「分享探测结果」）"
+                    addLog("W22 探测完成（原始 JSON 已保存到 Android/data/com.hypergym/files/xiaomi_probe.json）")
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    addLog("W29 探测失败: " + (t.message ?: t.javaClass.simpleName))
+                    ui.miStatus = "探测失败: " + (t.message ?: t.javaClass.simpleName)
+                }
+            }
+        }.start()
+    }
+
+    private fun shareMiProbe() {
+        val text = MiFitness.lastProbeSummary(this)
+        if (text.isBlank()) {
+            addLog("W20 还没有探测结果，先点「抓取云端数据」")
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "HyperGym 小米运动健康探测结果")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(intent, "分享探测结果"))
     }
 
     private fun pickFolder() {
@@ -468,7 +595,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (res.ok) {
                     IntervalsSync.markSynced(this, date)
-                    addLog("I01 已同步 $date → intervals.icu（${day.records.size} 条记录）")
+                    addLog("I01 已同步 $date → intervals.icu（${day.records.size} 条记录，${res.message}）")
                     updateIntervalsStatus("最近同步 $date 成功")
                     prunePhoneToRecent()
                 } else {

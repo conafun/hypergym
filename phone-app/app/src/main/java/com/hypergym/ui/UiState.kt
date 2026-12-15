@@ -39,6 +39,12 @@ class UiState {
 
     /** intervals.icu 同步状态文案（未配置 / 已配置 / 最近一次结果） */
     var intervalsStatus by mutableStateOf("")
+
+    /** 小米运动健康：是否已登录（已存凭据）+ 状态文案 */
+    var miLogin by mutableStateOf(false)
+    var miStatus by mutableStateOf("未登录小米账号")
+    var miSyncInfo by mutableStateOf("")
+    var miAuto by mutableStateOf(true)
 }
 
 /** 传输页按钮的回调（由 MainActivity 提供实现） */
@@ -51,4 +57,10 @@ data class AppCallbacks(
     val onDeleteDay: (String) -> Unit,
     val onIntervalsConfig: (apiKey: String, athleteId: String, auto: Boolean) -> Unit,
     val onIntervalsBackfill: () -> Unit,
+    val onMiLogin: () -> Unit,
+    val onMiProbe: () -> Unit,
+    val onMiShareProbe: () -> Unit,
+    val onMiSyncNow: () -> Unit,
+    val onMiBackfill: () -> Unit,
+    val onMiAutoChange: (Boolean) -> Unit,
 )

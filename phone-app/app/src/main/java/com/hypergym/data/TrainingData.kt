@@ -19,7 +19,21 @@ import org.json.JSONObject
 data class SetRecord(
     val set: Int,
     val reps: Int,
-    val volume: Double
+    val volume: Double,
+    /** 这一组开始的时间（绝对毫秒时间戳，手环 v1.0.74 起有；老数据为 null） */
+    val startMs: Long? = null,
+    /** 这一组点「确定」的时间（绝对毫秒时间戳） */
+    val doneMs: Long? = null
+)
+
+/** 整场心率采样点（绝对毫秒时间戳 + 心率 bpm） */
+data class HrPoint(val tMs: Long, val bpm: Int)
+
+/** 一次力量训练的整场信息（开始=第一次添加动作；结束=点「结束」） */
+data class SessionInfo(
+    val startMs: Long,
+    val endMs: Long,
+    val hr: List<HrPoint>
 )
 
 data class ExerciseRecord(
@@ -31,7 +45,8 @@ data class ExerciseRecord(
 data class TrainingDay(
     val date: String,        // "YYYY-MM-DD"，存储层以它做主键去重
     val records: List<ExerciseRecord>,
-    val rawJson: String      // 原始行，落盘/重写时原样使用
+    val rawJson: String,     // 原始行，落盘/重写时原样使用
+    val session: SessionInfo? = null
 ) {
     fun totalVolume(): Double = records.sumOf { ex -> ex.sets.sumOf { it.volume } }
     fun totalSets(): Int = records.sumOf { it.sets.size }
@@ -65,7 +80,9 @@ object TrainingParser {
                             SetRecord(
                                 set = s.optInt("set", j + 1),
                                 reps = s.optInt("reps", 0),
-                                volume = s.optDouble("volume", 0.0)
+                                volume = s.optDouble("volume", 0.0),
+                                startMs = s.optLong("start", 0L).takeIf { it > 0L },
+                                doneMs = s.optLong("done", 0L).takeIf { it > 0L }
                             )
                         )
                     }
@@ -79,7 +96,30 @@ object TrainingParser {
                 )
             }
         }
-        return TrainingDay(date, records, text)
+        return TrainingDay(date, records, text, parseSession(obj))
+    }
+
+    /** { session: { start, end, hr: [[tMs,bpm], ...] } }（老数据没有 → null） */
+    private fun parseSession(obj: JSONObject): SessionInfo? {
+        val se = obj.optJSONObject("session") ?: return null
+        val start = se.optLong("start", 0L)
+        val end = se.optLong("end", 0L)
+        if (start <= 0L || end <= 0L) return null
+        val hr = mutableListOf<HrPoint>()
+        val arr = se.optJSONArray("hr")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONArray(i) ?: continue
+                val t = p.optLong(0, 0L)
+                val v = p.optInt(1, 0)
+                if (t >= 0L && v > 0) {
+                    // 手环发来的是「相对整场开始的秒数」（v1.0.74，0 秒也要保留）；兼容毫秒时间戳
+                    val tMs = if (t < 1_000_000_000_000L) start + t * 1000L else t
+                    hr.add(HrPoint(tMs, v))
+                }
+            }
+        }
+        return SessionInfo(start, end, hr)
     }
 }
 
@@ -114,17 +154,23 @@ object TrainingMerger {
      *  - 同一次训练里做了几组完全相同的数据 → 按"份数"匹配，不会误删也不会重复
      */
     private fun unionSets(base: List<SetRecord>, incoming: List<SetRecord>): List<SetRecord> {
-        val remaining = HashMap<Pair<Int, Double>, Int>()
-        for (s in base) {
-            val k = s.reps to s.volume
-            remaining[k] = (remaining[k] ?: 0) + 1
-        }
+        val used = BooleanArray(base.size)
         val out = base.toMutableList()
         for (s in incoming) {
-            val k = s.reps to s.volume
-            val left = remaining[k] ?: 0
-            if (left > 0) {
-                remaining[k] = left - 1   // 这一组手机上已经有了
+            var idx = -1
+            for (i in base.indices) {
+                if (!used[i] && base[i].reps == s.reps && base[i].volume == s.volume) {
+                    idx = i
+                    break
+                }
+            }
+            if (idx >= 0) {
+                used[idx] = true
+                val b = base[idx]
+                // 同一组：老数据没时间而新数据带了 → 用新的；都有则优先新数据的
+                if (s.startMs != null && (b.startMs == null || b.startMs != s.startMs || b.doneMs != s.doneMs)) {
+                    out[idx] = b.copy(startMs = s.startMs, doneMs = s.doneMs)
+                }
             } else {
                 out.add(s)                // 这是新增的组
             }
@@ -148,24 +194,25 @@ object TrainingMerger {
             merged[k] = if (old == null) r else r.copy(sets = unionSets(old.sets, r.sets))
         }
 
-        val folded = TrainingDay(incoming.date, merged.values.toList(), incoming.rawJson)
+        val folded = TrainingDay(incoming.date, merged.values.toList(), incoming.rawJson, incoming.session ?: base.session)
         // 落盘用的 rawJson 必须换成「合并后的完整快照」，
         // 否则 persistAll 重写分片时会把当天只剩最后一次收到的部分数据写出去
         return folded.copy(rawJson = toJson(folded))
     }
 
-    /** 序列化成与手环 payload 完全一致的一行 JSON（每天一行完整快照） */
+    /** 序列化成与手环 payload 一致的一行 JSON（每天一行完整快照） */
     fun toJson(day: TrainingDay): String {
         val recordsArr = JSONArray()
         for (ex in day.records) {
             val setsArr = JSONArray()
             for (s in ex.sets) {
-                setsArr.put(
-                    JSONObject()
-                        .put("set", s.set)
-                        .put("reps", s.reps)
-                        .put("volume", s.volume)
-                )
+                val o = JSONObject()
+                    .put("set", s.set)
+                    .put("reps", s.reps)
+                    .put("volume", s.volume)
+                if (s.startMs != null) o.put("start", s.startMs)
+                if (s.doneMs != null) o.put("done", s.doneMs)
+                setsArr.put(o)
             }
             recordsArr.put(
                 JSONObject()
@@ -174,10 +221,21 @@ object TrainingMerger {
                     .put("sets", setsArr)
             )
         }
-        return JSONObject()
+        val out = JSONObject()
             .put("type", "training-records")
             .put("date", day.date)
             .put("records", recordsArr)
-            .toString()
+        day.session?.let { se ->
+            val hr = JSONArray()
+            for (p in se.hr) hr.put(JSONArray().put(p.tMs).put(p.bpm))
+            out.put(
+                "session",
+                JSONObject()
+                    .put("start", se.startMs)
+                    .put("end", se.endMs)
+                    .put("hr", hr)
+            )
+        }
+        return out.toString()
     }
 }

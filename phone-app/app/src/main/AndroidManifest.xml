@@ -26,6 +26,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".XiaomiLoginActivity"
+            android:label="登录小米账号"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:exported="false" />
     </application>
 
 </manifest>

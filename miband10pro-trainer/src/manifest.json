@@ -1,8 +1,8 @@
 {
   "package": "com.hypergym",
   "name": "HyperGym",
-  "versionName": "1.0.73",
-  "versionCode": 73,
+  "versionName": "1.0.74",
+  "versionCode": 74,
   "minPlatformVersion": 1200,
   "icon": "/common/icon.png",
   "deviceTypeList": ["watch"],
@@ -12,7 +12,9 @@
     { "name": "system.file" },
     { "name": "system.storage" },
     { "name": "system.prompt" },
-    { "name": "system.interconnect" }
+    { "name": "system.interconnect" },
+    { "name": "system.brightness" },
+    { "name": "service.health" }
   ],
   "config": {
     "logLevel": "log",

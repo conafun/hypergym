@@ -200,6 +200,22 @@ conn.diagnosis({ success: (res) => {} })       // 【不能传 timeout 参数】
 > I 码只反映**手机 → intervals.icu** 的状态，和手环互联无关；排查同步问题先看 I02 的 HTTP 码。
 > 手机端只保留最近 10 次（`KEEP_RECENT_DAYS`），未同步成功的旧天**不会**被删。
 
+
+### 手机端 W 码（小米运动健康 → intervals.icu，v3.1.26 起）
+| 代码 | 含义 |
+|---|---|
+| W20 | 提示行（未登录 / 正在探测 / 没有探测结果等） |
+| W21 | 云端原始数据探测摘要（每个 key 一行 / 多行） |
+| W22 | 探测完成（原始 JSON 已保存到 Android/data/com.hypergym/files/xiaomi_probe.json） |
+| W29 | 探测失败（带原因） |
+| W30 | 开始同步（拉取小米云端 → intervals.icu Wellness） |
+| W31 | 同步过程日志（拉取 / 聚合进度） |
+| W32 | 同步成功（已写入 N 天） |
+| W34 | 同步失败（带原因） |
+
+> W 码只反映**手机 → 小米云 → intervals.icu** 的健康数据链路。睡眠记到入睡那晚；每晚 22:00 自动跑，
+> 错过时打开 App 补跑；App 私有 SharedPreferences 保存 userId/passToken（过期会提示重新登录）。
+
 ### 判定速查
 - 手环 B05 code=1001 → 手机 App 没装/包名对不上
 - 手环 B07=1001 → 对端 App 未安装（包名或安装状态问题）

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Surface
@@ -35,63 +34,71 @@ import androidx.compose.ui.unit.sp
 
 private val WarnOrange = Color(0xFFE07B00)   // 警告橙
 
-/** 传输页：状态/存储 + intervals.icu 同步设置 + P/S 码日志 + 重连/测试发送/清除/数据目录/重扫目录 */
+/** 传输页：状态/存储 + intervals 同步 + 小米运动健康探测 + 日志 + 操作按钮（整页可滚动） */
 @Composable
 fun DebugScreen(state: UiState, callbacks: AppCallbacks, modifier: Modifier = Modifier) {
-    Column(
+    LazyColumn(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        PageHeader("传输", "手环联调 · 数据流日志")
+        item { PageHeader("传输", "手环联调 · 数据流日志") }
 
-        BlockCard {
-            val statusColor = when {
-                state.status.contains("断开") || state.status.contains("失败") || state.status.contains("未找到") -> Color(0xFFBA1A1A)
-                state.status.contains("已连接") -> HColors.Green
-                else -> HColors.TextPrimary
+        item {
+            BlockCard {
+                val statusColor = when {
+                    state.status.contains("断开") || state.status.contains("失败") || state.status.contains("未找到") -> Color(0xFFBA1A1A)
+                    state.status.contains("已连接") -> HColors.Green
+                    else -> HColors.TextPrimary
+                }
+                Text(state.status, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = statusColor)
+                Text(
+                    state.storage,
+                    fontSize = 12.sp,
+                    color = if (state.storageSafe) HColors.Green else WarnOrange,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
-            Text(state.status, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = statusColor)
-            Text(
-                state.storage,
-                fontSize = 12.sp,
-                color = if (state.storageSafe) HColors.Green else WarnOrange,
-                modifier = Modifier.padding(top = 6.dp),
-            )
         }
 
-        IntervalsCard(state, callbacks)
+        item { IntervalsCard(state, callbacks) }
 
-        BlockCard(Modifier.weight(1f)) {
-            CardTitle("日志（P/S/I 码）")
-            Spacer(Modifier.height(8.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                items(state.logLines) { line ->
-                    Text(
-                        line,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 16.sp,
-                        color = HColors.TextPrimary,
-                    )
+        item { MiCard(state, callbacks) }
+
+        item {
+            BlockCard {
+                CardTitle("日志（P/S/I/W 码）")
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (line in state.logLines) {
+                        Text(
+                            line,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = 16.sp,
+                            color = HColors.TextPrimary,
+                        )
+                    }
                 }
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiagButton("重连", HColors.Primary, Color.White, Modifier.weight(1f)) { callbacks.onReconnect() }
-                DiagButton("测试发送", HColors.Primary, Color.White, Modifier.weight(1f)) { callbacks.onSendTest() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiagButton("清除", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onClear() }
-                DiagButton("数据目录", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onPickFolder() }
-                DiagButton("重扫目录", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onReload() }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiagButton("重连", HColors.Primary, Color.White, Modifier.weight(1f)) { callbacks.onReconnect() }
+                    DiagButton("测试发送", HColors.Primary, Color.White, Modifier.weight(1f)) { callbacks.onSendTest() }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiagButton("清除", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onClear() }
+                    DiagButton("数据目录", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onPickFolder() }
+                    DiagButton("重扫目录", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onReload() }
+                }
             }
         }
     }
 }
 
-/** intervals.icu 同步：API key / athlete id（0 = 当前 key 自己）/ 自动同步开关 / 补传历史 */
+/** intervals.icu 同步：API key 已内置时只剩自动同步开关 + 补传按钮 */
 @Composable
 private fun IntervalsCard(state: UiState, callbacks: AppCallbacks) {
     BlockCard {
@@ -141,6 +148,43 @@ private fun IntervalsCard(state: UiState, callbacks: AppCallbacks) {
         )
         Spacer(Modifier.height(8.dp))
         DiagButton("补传全部历史", HColors.Card, HColors.TextPrimary, Modifier.fillMaxWidth()) { callbacks.onIntervalsBackfill() }
+    }
+}
+
+/** 小米运动健康：登录 + 每晚 22:00 自动同步 + 手动同步 + 原始数据探测 */
+@Composable
+private fun MiCard(state: UiState, callbacks: AppCallbacks) {
+    BlockCard {
+        CardTitle("小米运动健康 → intervals.icu")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            state.miStatus,
+            fontSize = 11.sp,
+            color = if (state.miLogin) HColors.Green else WarnOrange,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(state.miSyncInfo, fontSize = 11.sp, color = HColors.TextSecondary)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DiagButton(
+                if (state.miLogin) "重新登录" else "登录小米账号",
+                HColors.Primary, Color.White, Modifier.weight(1f),
+            ) { callbacks.onMiLogin() }
+            DiagButton("立即同步", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onMiSyncNow() }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DiagButton("回填 30 天", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onMiBackfill() }
+            DiagButton("探测原始数据", HColors.Card, HColors.TextPrimary, Modifier.weight(1f)) { callbacks.onMiProbe() }
+        }
+        Spacer(Modifier.height(6.dp))
+        DiagButton("分享探测结果", HColors.Card, HColors.TextPrimary, Modifier.fillMaxWidth()) { callbacks.onMiShareProbe() }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("每晚 22:00 自动同步", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HColors.TextPrimary)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = state.miAuto, onCheckedChange = { callbacks.onMiAutoChange(it) })
+        }
     }
 }
 

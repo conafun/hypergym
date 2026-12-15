@@ -14,8 +14,8 @@
   <img src="https://img.shields.io/badge/手机-Android%20Kotlin%20Compose-blue" alt="Phone">
   <img src="https://img.shields.io/badge/数据传输-XMS%20Wearable%20SDK-orange" alt="Transport">
   <img src="https://img.shields.io/badge/动作库-1324个动作-red" alt="Exercises">
-  <img src="https://img.shields.io/badge/手机端-v3.1.24%20%2831%29-blue" alt="Phone version">
-  <img src="https://img.shields.io/badge/手环端-v1.0.73%20%2873%29-brightgreen" alt="Band version">
+  <img src="https://img.shields.io/badge/手机端-v3.1.29%20%2836%29-blue" alt="Phone version">
+  <img src="https://img.shields.io/badge/手环端-v1.0.74%20%2874%29-brightgreen" alt="Band version">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License">
 </p>
 
@@ -73,7 +73,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 - **手环端**（小米手环 10 Pro / Vela OS）：在手环上选择动作、记录每组重量和次数，长按历史记录一键发送到手机。
 - **手机端**（Android / HyperOS）：接收数据后，以暖橙白卡风格的现代 UI 展示训练统计、肌群分布、训练日记和 1324 个标准动作的教学库。
 
-当前版本：**手机端 v3.1.24**（versionCode 31） / **手环端 v1.0.73**（versionCode 73），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
+当前版本：**手机端 v3.1.29**（versionCode 36） / **手环端 v1.0.74**（versionCode 74），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
 
 > ⚠️ **手环 rpk 的签名方式已定死，禁止修改。**
 > 一旦 rpk 的签名与手机 APK 不一致，两个设备会**彻底无法通信**，而且这个问题**不留任何源码痕迹**。
@@ -186,10 +186,10 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 ![传输页](screenshots/transfer.png)
 
 - 蓝牙连接状态实时显示。
-- **P/S/I 调试码日志**，方便排查：**P 码 20 个（P01–P19，含 P02b）** 是互联链路，
+- **P/S/I/W 调试码日志**，方便排查：**P 码 20 个（P01–P19，含 P02b）** 是互联链路，
   **S 码 9 个（S01–S08，含 S02r）** 是本地存储（后端 / 载入 / 落盘 / 删除），
-  **I 码 5 个（I01–I05）** 是 intervals.icu 同步（见下方「intervals.icu 同步」）。
-  三组逐条对照见 [`INTERCONNECT-GUIDE.md`](INTERCONNECT-GUIDE.md) §5。
+  **I 码 5 个（I01–I05）** 是 intervals.icu 训练同步，**W 码（W20–W34）** 是小米运动健康探测/同步。
+  四组逐条对照见 [`INTERCONNECT-GUIDE.md`](INTERCONNECT-GUIDE.md) §5。
 - **SAF 安全目录存储**（卸载重装数据不丢）为主，内部存储兜底。
 - 操作按钮：重连 / 测试发送（主色一行），清除 / 数据目录 / 重扫目录（白卡一行）。
   > **「清除」只清界面上的原始消息缓存，不会删除任何训练数据文件。**
@@ -200,7 +200,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 
 ## 手环端界面（Vela 快应用）
 
-手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.73**，versionCode 73）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
+手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.74**，versionCode 74）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
 
 <table>
 <tr>
@@ -304,7 +304,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 | **权限** | 蓝牙（`BLUETOOTH` / `BLUETOOTH_ADMIN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`）+ 定位（老系统扫描需要） | — |
 | **动作库** | 1324 个动作随包分发：1324 条 JSON + 1324 个演示视频 + 1324 张图示 | — |
 | **手环端** | Vela OS 快应用（aiot-toolkit，`npm run release` 打包） | aiot-toolkit 2.0.5 |
-| **应用版本** | 手机 3.1.24 / versionCode 31 ｜ 手环 1.0.73 / versionCode 73 | — |
+| **应用版本** | 手机 3.1.29 / versionCode 36 ｜ 手环 1.0.74 / versionCode 74 | — |
 
 ---
 
@@ -356,7 +356,7 @@ hypergym/
 ├── miband10pro-trainer/            # 手环端 Vela 快应用（屏0~屏4 + 汇总页）
 │   ├── src/
 │   │   ├── app.ux                  # 应用入口
-│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.73、路由、features
+│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.74、路由、features
 │   │   ├── config-watch.json       # 手表端编译配置
 │   │   ├── common/
 │   │   │   ├── data.js             # 36 个动作定义（动作名 / 部位 / 重量范围 / 步进 / 自重档）
@@ -425,7 +425,7 @@ export ANDROID_HOME=/path/to/android-sdk
 >
 > ⚠️ **`assembleRelease` 会先自增版本号再构建**：读 `version.properties` → `versionCode +1`、`patch +1`
 > → **写回文件** → 用新版本号构建。所以跑一次 release，产出的是**下一个版本**（例如仓库当前是
-> 3.1.24/31，跑完会得到 **3.1.25/32** 且 `version.properties` 已被改写）。
+> 3.1.29/36，跑完会得到 **3.1.30/37** 且 `version.properties` 已被改写）。
 > 日常出 debug 包不会自增；`build-debug.ps1 -Bump` 是另一套（走 `assembleDebug`，只 +1 一次）。
 
 ### 手环端（Vela 快应用）
@@ -600,9 +600,78 @@ npm run release  # 发布 rpk 包（必须用 release，见下方警告）
   输入 API key 后停止输入 2.5 秒自动补传（防抖）
 - **日志码**：`I01` 已同步 / `I02` 失败 / `I03` 未配置或无可补传 / `I04` 补传完成 / `I05` 已裁剪手机端旧记录
 
-> ⚠️ 已知取舍：我们的记录只有日期，没有时刻、时长、RPE、心率 ——
-> 活动的开始时间固定落在当天 `00:00`，时长/负荷这类字段只能留空（intervals 里 `WeightTraining`
-> 默认对 CTL 贡献 0%，需要的话在它的 Settings → Fitness and fatigue 里调整）。
+> ⚠️ 已知取舍：**手环 v1.0.74 + 手机 v3.1.27 起**新增了整场开始/结束时间、每组时间点与整场心率曲线
+> （见下一节「力量训练的时间 / 时长 / 心率」）。老记录（没带时间戳/心率）仍按当天 `00:00` 上传；
+> intervals 里 `WeightTraining` 默认对 CTL 贡献 0%，要进体能曲线需在它的 Settings → Fitness and fatigue 里调整。
+
+
+### 力量训练的时间 / 时长 / 心率（手环 v1.0.74 + 手机 v3.1.27 起）
+
+手环端记录整场与每组的时间（绝对毫秒时间戳），并在训练期间每 5 秒采一次心率：
+
+| 事件 | 手环端行为 |
+|---|---|
+| 整场开始 | 当天第一次点「增加」（添加动作） |
+| 整场结束 | 点「结束」生成当天训练统计的那一刻（之后忘退 App 不影响） |
+| 每组开始 | 点某个动作进入「个数页面」 |
+| 每组结束 | 改好次数点「确认」 |
+| 整场心率 | 整场开始到结束，每 5 秒一个点（`@service.health` 心率采样） |
+| 训练期间 | 保持屏幕常亮、亮度调暗到 80/255（结束/退出恢复原设置） |
+
+手环数据格式（向后兼容，老记录无这些字段）：sets 里多 `start`/`done`（毫秒）；顶层多
+`session: { start, end, hr: [[相对秒, bpm], …], interval: 5 }`；文件里 `sessions` 与 records 一起按 7 次裁剪。
+
+手机端 → intervals 活动：
+- `start_date_local` 用真实开始时间（不再 00:00）；`moving_time` / `elapsed_time` = 整场时长
+- 每个 set 带 `start_at` / `done_at` / `rest_end_at`（从活动开始算的秒数；`rest_end_at` = 下一组任意动作的开始）
+- `average_heartrate` / `max_heartrate` + `PUT /api/v1/activity/{id}/streams` 写整场心率流
+  （`[{type:"time",data:[0,1,2,…秒]}, {type:"heartrate",data:[bpm…]}]`；实测手动活动可挂流，intervals 会自动重算时长/心率）
+  **0–9 秒的手环系统心率采样实际约 15 秒更新一次；上传时线性插值重采样到 1 秒**（intervals 推荐 1 秒一个点，否则会提示数据稀疏）
+- 旧记录（没有 session）保持 `T00:00:00`、不补数据
+- **组时间线**（v3.1.28 起，v3.1.29 修）：每组写一个 `WORK` 分段（label 如「卧推 组1」）、组间空档写 `RECOVERY` 分段（「休息」），
+  `PUT /api/v1/activity/{id}/intervals`；网站「时间线」能看到每组用时、组间休息和每段平均心率。
+  v3.1.29 起时间流是 1 秒一个点，分段索引 = 秒数（精确到 1 秒）；之前用稀疏点取整会重叠被 422 拒绝
+- streams 接口要求 time 流**第一个值必须是 0**（否则 422 `First time value must be zero`）—— v3.1.28 起已满足
+
+> 注：每组心率不是 intervals 的字段 —— 用整场心率曲线 + 组时间线（分段会自动算每段平均心率）来对齐。
+
+### 小米运动健康（Mi Fitness）→ intervals.icu（v3.1.26 起）
+
+在 App 内用 WebView 登录一次小米账号（官方登录页，验证码/短信验证都在官方页面完成），
+只保存 `userId`/`passToken` 两个 Cookie（App 私有 SharedPreferences，不进日志/仓库，**不存密码**）。
+之后把小米云端的健康数据按天聚合成 intervals.icu 的 **Wellness**，用
+`PUT /api/v1/athlete/{id}/wellness-bulk` 写入（只更新传入字段）。
+
+- **自动同步**：每晚 22:00（WorkManager 定时）；错过的话打开 App 会补跑一次
+- **手动**：传输页「立即同步」（最近 3 天）、「回填 30 天」、「探测原始数据」（把最近 3 天云端原始返回的摘要
+  写进日志，可「分享探测结果」）—— 探测用于核对字段名/单位
+- **数据流**：小米私云 `hlth.io.mi.com/app/v1/data/get_fitness_data_by_time`（不含官方开放 API：
+  请求按小米客户端行为做 RC4 + SHA1/SHA256 签名，见 `MiFitness.kt`；每次请求间隔 200ms，只读自己账号）
+- **睡眠归属**：记到「入睡那晚」——12-14 夜里睡、12-15 早醒 → 记 **12-14**；
+  一天多段只取主睡眠（跳过午睡）；`sleepQuality` 按 intervals 官方口径（≥90→1、≥80→2、≥60→3、否则 4）
+- **字段映射**（见 `MiWellnessSync.kt`）：
+
+| intervals Wellness | 小米云端 key / 字段 |
+|---|---|
+| `steps` | `steps`（按分钟去重取最大值后按天求和） |
+| `kcalConsumed` | `calories` 当天合计 |
+| `sleepSecs` | 睡眠分期里 2 深 / 3 浅 / 4 REM 的秒数（无分期时用 duration−awake 兜底） |
+| `sleepScore` `sleepQuality` | 睡眠 `score`（+ 按 90/80/60 换算 quality） |
+| `restingHR` | `resting_heart_rate` 当天最后一条 |
+| `hrvSDNN` | 睡眠 `avg_hrv` / `hrv_median`（SDNN 口径） |
+| `avgSleepingHR` | 睡眠时段内 `heart_rate` 采样的平均 |
+| `respiration` | 睡眠 `avg_breath` |
+| `spO2` | `spo2` 当天均值 |
+| `stress` | `stress` 均值(0–100) 换算为 1–4（<30/<60/<80/其余） |
+| `weight` `bodyFat` | `weight` 当天最后一条（`weight`、`body_fat_rate`） |
+| `vo2max` | `vo2_max` |
+| `systolic` `diastolic` | `blood_pressure` |
+| `bloodGlucose` | `blood_sugar` |
+
+- **暂不同步**：PAI / 活力值 / 站立 / 中高强度 / 距离（intervals 没有标准字段；要的话在网站 Wellness 里建自定义字段再加）；
+  Mi Fitness 的运动记录（避免和手环的力量训练活动重复）；经期、异常心率（无稳定对应字段，先不做）
+- **已知限制**：小米没有官方开放 API，这是私有接口，可能随时变化；`passToken` 过期后需重新登录（日志会提示）。
+  健康数据要小米运动健康先上传到云端，App 才能拉到。
 
 ---
 
@@ -805,6 +874,62 @@ mipmap-anydpi-v26/
 ---
 
 ## 更新记录
+
+### 手机端 v3.1.29（versionCode 36） ｜ 手环端 v1.0.74（versionCode 74）
+
+**心率流改为 1 秒重采样 + 修组时间线重叠**
+
+- 手环系统给的心率实际约 **15 秒一个点**（5 秒轮询但系统只每 ~15 秒更新）→ 之前流是稀疏点：
+  网站提示「大约 15s 一个数据点」，而且分段索引用稀疏点取整导致两段重叠 → intervals 422 拒绝（组时间线没写进去）
+- 现在 `buildStreams` 把心率线性插值重采样到 **1 秒一个点**（time = 0..整场秒数），满足 intervals 的推荐密度
+- `buildSetIntervals` 直接用秒数当 start_index/end_index，并强制不重叠：每组 `WORK`（「哑铃划船 组1」）、
+  组间 `RECOVERY`（「休息」）→ 网站时间线能看到每组用时/休息与每段平均心率
+- 已用 API 核对你的 12-15 活动：心率流此前已成功写入（19 点，约 15s 一点）；分段此前未写入（只有 1 个整场 RECOVERY），此版修
+
+### 手机端 v3.1.28（versionCode 35） ｜ 手环端 v1.0.74（versionCode 74）
+
+**修心率流 + 加「组时间线」**
+
+- 修：`PUT /api/v1/activity/{id}/streams` 报 422 `First time value must be zero` ——
+  上一版把 0 秒的心率点过滤掉了、时间流从 5 秒开始被拒；现在保留 0 秒点，首点非 0 时补 0
+- 新增：每组写一个 `WORK` 段（label「卧推 组1」）、组间空档写 `RECOVERY` 段（「休息」），
+  `PUT /api/v1/activity/{id}/intervals` —— 网站「时间线」能看到每组用时、组间休息和每段平均心率
+- 说明：intervals 的 strength 界面只画「组 / 重量&重复次数」，`start_at/done_at/rest_end_at` 字段已存（API 可读）但网站不显示 —— 所以用分段把用时/休息显式画出来
+- 已验证：用你的账号 + 临时活动实测 streams / intervals 接口可用，临时活动已删除
+
+### 手环端 v1.0.74（versionCode 74） ｜ 手机端 v3.1.27（versionCode 34）
+
+**力量训练记录新增整场时间 / 每组时间 / 整场心率**
+
+- 手环端（v1.0.74）：
+  - 整场开始 = 第一次「增加」动作；整场结束 = 点「结束」（忘退 App 不影响结束时间）
+  - 每组开始 = 进入个数页面；每组结束 = 点确认；sets 多存 `start`/`done` 时间戳
+  - 训练期间每 5 秒采一次心率（`@service.health` 的 `HEART_RATE`），存 `session: {start, end, hr}`
+  - 训练期间保持屏幕常亮 + 亮度 80（结束/退出恢复原亮度/模式），manifest 加 `service.health`、`system.brightness`
+  - `file-io` 存 `sessions`，与 records 一起按 7 次裁剪；发送 payload 带 `session`
+- 手机端（v3.1.27）：
+  - 解析每组时间戳与 session；合并逻辑保留/优先带时间的组
+  - intervals 活动：真实开始时间、时长、平均/最大心率；sets 加 `start_at`/`done_at`/`rest_end_at`；
+    有 HR 时 `PUT /api/v1/activity/{id}/streams` 挂整场心率流（已实测该接口可用）
+  - 旧记录不受影响（仍 00:00、无心率）
+- 说明：每组心率 intervals 无对应字段 → 只有整场心率流 + 组时间点；WeightTraining 的 CTL 贡献默认 0%，需在网站设置里调
+
+### 手机端 v3.1.26（versionCode 33） ｜ 手环端 v1.0.73（versionCode 73）
+
+**新增：小米运动健康（Mi Fitness）云端健康数据 → intervals.icu Wellness 同步**
+
+- 传输页新增卡片：登录小米账号（WebView 打开官方登录页，只抓 `userId`/`passToken` 两个 Cookie，不存密码）、
+  立即同步（最近 3 天）、回填 30 天、探测原始数据、分享探测结果、每晚 22:00 自动同步开关
+- 每晚 22:00（WorkManager 定时；错过时打开 App 补跑）+ 手动同步 →
+  `PUT /api/v1/athlete/{id}/wellness-bulk`（只更新传入字段）
+- 小米私云接口签名/加密（RC4 + SHA1/SHA256，见 `MiFitness.kt`）
+- 睡眠记到「入睡那晚」（12-14 夜里睡 → 记 12-14）；多段只取主睡眠；
+  `sleepQuality` 按 intervals 官方口径（≥90→1、≥80→2、≥60→3、否则 4）
+- 字段映射见 README「小米运动健康（Mi Fitness）→ intervals.icu」一节：
+  steps / kcalConsumed / sleepSecs / sleepScore / sleepQuality / restingHR / hrvSDNN /
+  avgSleepingHR / respiration / spO2 / stress(1–4) / weight / bodyFat / vo2max /
+  systolic / diastolic / bloodGlucose
+- 传输页日志新增 W 码（探测/同步）
 
 ### 手机端 v3.1.24（versionCode 31） ｜ 手环端 v1.0.73（versionCode 73）
 
@@ -1236,7 +1361,7 @@ v3.1.14 的图标在垂直方向是居中的，但水平方向整体右移了 **
 | B-2 | **自动诊断挂在屏3 而不是屏4** | 在「历史」页会自动打印一次诊断日志，反而在「联调诊断」页不动 | `onSwiperChange` 里判断的是 `e.index === 3`，而诊断页是第 5 屏（下标 4） |
 | B-3 | **编辑重量不校验上限、也能减到 0** | 长按编辑时一直按 `+` 可以超出该动作的最大重量；非自重动作也能减到 0，显示成「自重」 | `incWt/decWt` 只夹了数组下标的下界，没夹 `maxWt` |
 | B-4 | **计次无上限** | `+` 按钮长按连续触发，手抖多按几下没盯住就记成 100 次 | `incCount` 无上限（`decCount` 有下限 1），`volume = 重量 × 次数` 无校验 —— 一条 100 次的记录会把当天容量抬得极高，直接影响统计与热力图颜色 |
-| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.73 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
+| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.74 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
 | B-6 | 界面图为按 `.ux` 源码还原的**示意图**，非真机截图 | — | 手环无法截图，图由源码尺寸/配色复刻 |
 
 **手机端**

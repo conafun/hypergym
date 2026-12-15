@@ -8,6 +8,10 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.DecimalFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 把手环同步到手机的一天训练记录，转成 intervals.icu 的「力量训练活动」并推上去。
@@ -154,30 +158,52 @@ object IntervalsSync {
     private val KG = DecimalFormat("0.##")
     private val VOL = DecimalFormat("#,###.#")
 
+    private class SetItem(val reps: Int, val weight: Double, val startMs: Long?, val doneMs: Long?)
+
+    private val LOCAL_TZ: TimeZone = TimeZone.getTimeZone("Asia/Shanghai")
+
+    private fun localDateTime(ms: Long): String {
+        val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        f.timeZone = LOCAL_TZ
+        return f.format(Date(ms))
+    }
+
     /**
      * 把一天的训练记录转成 intervals.icu 的 Activity JSON。
-     * 纯函数（不碰网络），方便先 dry-run 看输出。
+     * 有 session 时：活动落在真实开始时间、带时长/平均最大心率、每组带 start_at/done_at/rest_end_at。
      */
     fun buildPayload(day: TrainingDay): JSONObject {
-        // 同名动作合并：保持首次出现顺序，每组记住自己的重量
-        val byEx = LinkedHashMap<String, MutableList<Pair<Int, Double>>>()
+        val session = day.session?.takeIf { it.startMs > 0L && it.endMs > it.startMs }
+        val sStart = session?.startMs ?: 0L
+        // 同名动作合并：保持首次出现顺序，每组记住自己的重量与时间戳
+        val byEx = LinkedHashMap<String, MutableList<SetItem>>()
         for (r in day.records) {
             val list = byEx.getOrPut(r.exercise) { mutableListOf() }
-            for (s in r.sets) list.add(s.reps to r.weight)
+            for (s in r.sets) list.add(SetItem(s.reps, r.weight, s.startMs, s.doneMs))
         }
 
         val exercises = JSONArray()
         val groupsPresent = LinkedHashMap<String, MutableList<String>>()
+        val timedSets = ArrayList<Triple<JSONObject, Long, Long>>()
         for ((name, sets) in byEx) {
-            val allBodyweight = sets.all { it.second <= 0.0 }
+            val allBodyweight = sets.all { it.weight <= 0.0 }
             val meta = metaOf(name)
             val jSets = JSONArray()
             var exVol = 0.0
-            for ((reps, weight) in sets) {
-                val o = JSONObject().put("reps", reps)
-                if (!allBodyweight) o.put("kg", weight)
+            for (st in sets) {
+                val o = JSONObject().put("reps", st.reps)
+                if (!allBodyweight) o.put("kg", st.weight)
+                val stStart = st.startMs
+                val stDone = st.doneMs
+                if (session != null && stStart != null && stDone != null &&
+                    stStart >= sStart && stDone >= stStart
+                ) {
+                    o.put("start_at", ((stStart - sStart) / 1000L).toInt())
+                    o.put("done_at", ((stDone - sStart) / 1000L).toInt())
+                    timedSets.add(Triple(o, stStart, stDone))
+                }
                 jSets.put(o)
-                exVol += weight * reps
+                exVol += st.weight * st.reps
             }
             val ex = JSONObject()
                 .put("name", name)
@@ -192,15 +218,26 @@ object IntervalsSync {
             // 描述里按手环的部位分组（与手机 App 的显示一致）；同一动作跨重量分段写清
             val g = MuscleMap.groupOf(name)
             val segs = LinkedHashMap<String, MutableList<String>>()
-            for ((reps, w) in sets) {
-                val wtText = if (w <= 0.0) "自重" else KG.format(w) + "kg"
-                segs.getOrPut(wtText) { mutableListOf() }.add(reps.toString())
+            for (st in sets) {
+                val wtText = if (st.weight <= 0.0) "自重" else KG.format(st.weight) + "kg"
+                segs.getOrPut(wtText) { mutableListOf() }.add(st.reps.toString())
             }
             val body = segs.entries.joinToString(" · ") { (wt, repsList) ->
                 "$wt × " + repsList.joinToString(",")
             }
             val volText = if (allBodyweight) "" else "（" + VOL.format(exVol) + "kg）"
             groupsPresent.getOrPut(g) { mutableListOf() }.add("$name · $body$volText")
+        }
+
+        // 休息到下一组（任意动作）开始：rest_end_at = 下一组的开始时刻（从活动开始算的秒数）
+        if (session != null && timedSets.isNotEmpty()) {
+            timedSets.sortBy { it.second }
+            for (i in 0 until timedSets.size - 1) {
+                val nextStart = timedSets[i + 1].second
+                if (nextStart >= timedSets[i].third) {
+                    timedSets[i].first.put("rest_end_at", ((nextStart - sStart) / 1000L).toInt())
+                }
+            }
         }
 
         val names = LinkedHashMap<String, String>()
@@ -221,13 +258,67 @@ object IntervalsSync {
         val groupLabel = names.keys.joinToString("/") { displayGroup(it) }
         val title = if (groupLabel.isEmpty()) "力量训练 ${day.date}" else "力量训练 · $groupLabel"
         val strength = JSONObject().put("exercises", exercises)
-        return JSONObject()
+        val out = JSONObject()
             .put("type", "WeightTraining")
             .put("name", title)
-            .put("start_date_local", "${day.date}T00:00:00")
+            .put("start_date_local", if (session != null) localDateTime(session.startMs) else "${day.date}T00:00:00")
             .put("description", desc.toString())
             .put("external_id", "hypergym-${day.date}")
             .put("strength", strength)
+        if (session != null) {
+            val dur = ((session.endMs - session.startMs) / 1000L).toInt()
+            out.put("moving_time", dur)
+            out.put("elapsed_time", dur)
+            val hr = session.hr.filter { it.bpm > 0 }
+            if (hr.isNotEmpty()) {
+                out.put("average_heartrate", Math.round(hr.sumOf { it.bpm }.toDouble() / hr.size).toInt())
+                out.put("max_heartrate", hr.maxOf { it.bpm })
+            }
+        }
+        return out
+    }
+
+    /**
+     * 整场心率流：[{type:"time",data:[秒…]}, {type:"heartrate",data:[bpm…]}]，
+     * 用于 PUT /api/v1/activity/{id}/streams。老记录没有 session/hr → null。
+     */
+    fun buildStreams(day: TrainingDay): JSONArray? {
+        val session = day.session?.takeIf { it.startMs > 0L && it.endMs > it.startMs } ?: return null
+        val pts = session.hr.filter { it.bpm > 0 && it.tMs >= session.startMs }.sortedBy { it.tMs }
+        if (pts.isEmpty()) return null
+        val elapsed = ((session.endMs - session.startMs) / 1000L).toInt()
+        if (elapsed <= 0) return null
+        // 原始心率采样约 15 秒一个点；intervals.icu 推荐 1 秒一个点 → 线性插值重采样到 1 秒
+        val sam = ArrayList<Pair<Int, Int>>()
+        for (p in pts) {
+            val s = ((p.tMs - session.startMs) / 1000L).toInt().coerceIn(0, elapsed)
+            if (sam.isNotEmpty() && sam[sam.size - 1].first == s) {
+                sam[sam.size - 1] = s to p.bpm
+            } else {
+                sam.add(s to p.bpm)
+            }
+        }
+        val vals = IntArray(elapsed + 1)
+        var k = 0
+        for (s in 0..elapsed) {
+            while (k + 1 < sam.size && sam[k + 1].first <= s) k++
+            val cur = sam[k]
+            if (s <= cur.first || k + 1 >= sam.size) {
+                vals[s] = cur.second
+            } else {
+                val next = sam[k + 1]
+                val span = (next.first - cur.first).coerceAtLeast(1)
+                val f = (s - cur.first).toDouble() / span
+                vals[s] = Math.round(cur.second + (next.second - cur.second) * f).toInt()
+            }
+        }
+        val jTimes = JSONArray()
+        for (s in 0..elapsed) jTimes.put(s)
+        val jVals = JSONArray()
+        for (v in vals) jVals.put(v)
+        return JSONArray()
+            .put(JSONObject().put("type", "time").put("data", jTimes))
+            .put(JSONObject().put("type", "heartrate").put("data", jVals))
     }
 
     private fun displayGroup(name: String): String = name
@@ -288,7 +379,7 @@ object IntervalsSync {
         }
     }
 
-    /** 同步一天：当天已有 external_id 的活动就 PUT 更新，否则 POST 新建 */
+    /** 同步一天：当天已有 external_id 的活动就 PUT 更新，否则 POST 新建；有 session/HR 时再挂心率流 */
     fun syncDay(day: TrainingDay, apiKey: String, athleteId: String): SyncOutcome {
         val cfgAthlete = athleteId.ifBlank { DEFAULT_ATHLETE }
         val payload = buildPayload(day)
@@ -297,18 +388,113 @@ object IntervalsSync {
         val (lookupOk, existingId) = findActivityId(day.date, externalId, apiKey, cfgAthlete)
         if (!lookupOk) return SyncOutcome(false, "查询当天活动失败（网络或鉴权）")
 
-        return if (existingId != null) {
+        var activityId: String? = null
+        val msg: String
+        if (existingId != null) {
             val (code, body) = request("PUT", "$BASE/api/v1/activity/$existingId", apiKey, payload.toString())
-            if (code in 200..299) SyncOutcome(true, "已更新", existingId)
-            else SyncOutcome(false, "HTTP $code " + body.take(120))
+            if (code !in 200..299) return SyncOutcome(false, "HTTP $code " + body.take(120))
+            activityId = existingId
+            msg = "已更新"
         } else {
             val (code, body) = request("POST", "$BASE/api/v1/athlete/$cfgAthlete/activities/manual", apiKey, payload.toString())
-            if (code in 200..299) {
-                val id = try { JSONObject(body).optString("id", "") } catch (t: Throwable) { "" }
-                SyncOutcome(true, "已新建", id.takeIf { it.isNotEmpty() })
-            } else {
-                SyncOutcome(false, "HTTP $code " + body.take(120))
+            if (code !in 200..299) return SyncOutcome(false, "HTTP $code " + body.take(120))
+            activityId = try { JSONObject(body).optString("id", "") } catch (t: Throwable) { "" }
+            msg = "已新建"
+        }
+
+        // 有整场心率 → 挂心率流（time + heartrate）
+        val streams = buildStreams(day)
+        if (activityId.isNullOrEmpty() || streams == null) {
+            return SyncOutcome(true, msg, activityId?.takeIf { it.isNotEmpty() })
+        }
+        val (sc, sb) = request("PUT", "$BASE/api/v1/activity/$activityId/streams", apiKey, streams.toString())
+        if (sc !in 200..299) {
+            return SyncOutcome(true, "$msg（心率流上传失败 HTTP $sc：" + sb.take(80) + "）", activityId)
+        }
+        // 给每组写一个 WORK 段、组间写 RECOVERY 段（时间线里就能看到每组用时/休息 + 每段平均心率）
+        val laps = buildSetIntervals(day)
+        if (laps == null) return SyncOutcome(true, "$msg + 心率流", activityId)
+        val (ic, ib) = request("PUT", "$BASE/api/v1/activity/$activityId/intervals", apiKey, laps.toString())
+        return if (ic in 200..299) SyncOutcome(true, "$msg + 心率流 + 组时间线", activityId)
+        else SyncOutcome(true, "$msg + 心率流（组时间线失败 HTTP $ic：" + ib.take(60) + "）", activityId)
+    }
+
+    /**
+     * 把每组（WORK）和组间空档（RECOVERY）写成 intervals 的分段（laps）：
+     * 网站「时间线」就能看到每组用时、组间休息时长，以及每段的平均心率。
+     * 时间流已是 1 秒一个点，所以 start_index/end_index 就是秒数，精确到 1 秒。
+     */
+    private fun buildSetIntervals(day: TrainingDay): JSONArray? {
+        val session = day.session?.takeIf { it.startMs > 0L && it.endMs > it.startMs } ?: return null
+        val elapsed = ((session.endMs - session.startMs) / 1000L).toInt()
+        if (elapsed <= 0) return null
+        val sStart = session.startMs
+        class S(val name: String, val startSec: Int, val doneSec: Int)
+        val sets = ArrayList<S>()
+        for (r in day.records) {
+            for (st in r.sets) {
+                val a = st.startMs ?: continue
+                val b = st.doneMs ?: continue
+                if (a < sStart || b < a) continue
+                val sa = ((a - sStart) / 1000L).toInt().coerceIn(0, elapsed)
+                val sb = ((b - sStart) / 1000L).toInt().coerceIn(0, elapsed)
+                if (sb > sa) sets.add(S(r.exercise, sa, sb))
             }
         }
+        if (sets.isEmpty()) return null
+        sets.sortBy { it.startSec }
+        val ordinal = HashMap<String, Int>()
+        val out = JSONArray()
+        var prevDone = 0
+        for (s in sets) {
+            var si = maxOf(s.startSec, prevDone)
+            if (si >= elapsed) break
+            var ei = minOf(elapsed, maxOf(s.doneSec, si + 1))
+            if (ei <= si) break
+            // 上一组结束到这一组开始之间的空档 = 休息（不重叠）
+            if (prevDone < si) {
+                out.put(
+                    JSONObject()
+                        .put("start_index", prevDone)
+                        .put("end_index", si)
+                        .put("start_time", prevDone)
+                        .put("end_time", si)
+                        .put("type", "RECOVERY")
+                        .put("label", "休息")
+                )
+            }
+            val no = (ordinal[s.name] ?: 0) + 1
+            ordinal[s.name] = no
+            out.put(
+                JSONObject()
+                    .put("start_index", si)
+                    .put("end_index", ei)
+                    .put("start_time", si)
+                    .put("end_time", ei)
+                    .put("type", "WORK")
+                    .put("label", "${s.name} 组$no")
+            )
+            prevDone = ei
+        }
+        return if (out.length() > 0) out else null
+    }
+
+    /**
+     * 写 intervals.icu 的 Wellness（按天，JSON 数组）：
+     * `PUT /api/v1/athlete/{id}/wellness-bulk`，只更新传入的字段，其余保持原样。
+     * 数组里每项必须带 `id` = 日期（yyyy-MM-dd）。
+     */
+    fun pushWellness(context: android.content.Context, wellness: JSONArray): SyncOutcome {
+        val cfg = loadConfig(context)
+        if (cfg.apiKey.isBlank()) return SyncOutcome(false, "未配置 API key")
+        val athlete = cfg.athleteId.ifBlank { DEFAULT_ATHLETE }
+        val (code, body) = request(
+            "PUT",
+            "$BASE/api/v1/athlete/$athlete/wellness-bulk",
+            cfg.apiKey,
+            wellness.toString(),
+        )
+        return if (code in 200..299) SyncOutcome(true, "已写入 ${wellness.length()} 天")
+        else SyncOutcome(false, "HTTP $code " + body.take(160))
     }
 }
