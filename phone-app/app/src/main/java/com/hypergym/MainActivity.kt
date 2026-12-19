@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.hypergym.data.CourseSync
 import com.hypergym.data.IntervalsSync
 import com.hypergym.data.MiFitness
 import com.hypergym.data.MiWellnessScheduler
@@ -88,6 +89,8 @@ class MainActivity : ComponentActivity() {
                             sendPrSync(nodeId)
                             // 同时把这一天推给 intervals.icu（配置了 API key 才做；后台线程，不阻塞手环链路）
                             autoSyncToIntervals(r.date)
+                            // 双向同步：顺带从 intervals 拉最新「力量训练」课程 → 转换后发给手环
+                            syncCoursesToBand(nodeId)
                         } else {
                             addLog("S06 ${r.reason}")
                         }
@@ -513,6 +516,31 @@ class MainActivity : ComponentActivity() {
         messageApi?.sendMessage(nodeId, msg.toByteArray())
             ?.addOnSuccessListener { addLog("P18 已下发 PR 表（${prs.size} 项）") }
             ?.addOnFailureListener { addLog("P19 PR 表下发失败: ${it.message}") }
+    }
+
+    // ---------------- 课程同步（intervals.icu → 手环） ----------------
+
+    /**
+     * 手环数据落盘成功后：从 intervals.icu「力量训练」文件夹拉最新课程 → 解析、转换 →
+     * 连同「动作 → 最近最常做的重量」一起发给手环（course-sync）。
+     * 任何失败只记日志、不影响训练数据上传和 intervals 同步（手环保留原来的课程）。
+     */
+    private fun syncCoursesToBand(nodeId: String) {
+        Thread {
+            try {
+                val courses = CourseSync.fetchCourses(this)
+                val recent = CourseSync.buildRecentWeights(recordStore.snapshotDays())
+                val msg = CourseSync.buildMessage(courses, recent)
+                runOnUiThread {
+                    addLog("C01 已从 intervals 读取课程 ${courses.size} 门，正在发给手环…")
+                    messageApi?.sendMessage(nodeId, msg.toByteArray())
+                        ?.addOnSuccessListener { addLog("C01 课程已发给手环（${courses.size} 门 + 最近重量 ${recent.size} 项）") }
+                        ?.addOnFailureListener { e -> addLog("C02 课程发给手环失败: ${e.message}") }
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { addLog("C02 课程同步失败（保留手环原课程）: " + (t.message ?: t.javaClass.simpleName)) }
+            }
+        }.start()
     }
 
     // ---------------- intervals.icu 同步 ----------------

@@ -121,7 +121,7 @@ object IntervalsSync {
         "绳索面拉" to ExMeta("back", listOf("traps", "shoulders"), listOf("biceps")),
         "引体向上" to ExMeta("back", listOf("lats"), listOf("biceps")),
         // 腿
-        "保加利亚蹲" to ExMeta("legs", listOf("quads", "glutes"), listOf("hamstrings")),
+        "保加利亚分腿蹲" to ExMeta("legs", listOf("quads", "glutes"), listOf("hamstrings")),
         "哑铃提踵" to ExMeta("legs", listOf("calves"), listOf("soleus")),
         "哈克深蹲" to ExMeta("legs", listOf("quads", "glutes"), listOf("hamstrings")),
         "杠铃深蹲" to ExMeta("legs", listOf("quads", "glutes"), listOf("hamstrings", "lower-back")),
@@ -138,6 +138,8 @@ object IntervalsSync {
         // 核心
         "卷腹" to ExMeta("abs", listOf("abs"), listOf("hip-flexors")),
         "罗马椅" to ExMeta("back", listOf("lower-back", "glutes"), listOf("hamstrings")),
+        "侧桥" to ExMeta("abs", listOf("obliques", "abs"), listOf("shoulders")),
+        "死虫" to ExMeta("abs", listOf("abs"), listOf("hip-flexors")),
     )
 
     private fun groupCategory(group: String): String = when (group) {
@@ -477,6 +479,16 @@ object IntervalsSync {
             prevDone = ei
         }
         return if (out.length() > 0) out else null
+    }
+
+    /**
+     * 用本机配置的 API key 做一次 GET（给课程同步读文件夹/课程用）。
+     * [path] 形如 "/api/v1/athlete/0/folders"。
+     */
+    fun apiGet(context: Context, path: String): Pair<Int, String> {
+        val cfg = loadConfig(context)
+        if (cfg.apiKey.isBlank()) return -1 to "未配置 API key"
+        return request("GET", BASE + path, cfg.apiKey)
     }
 
     /**

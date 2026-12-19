@@ -9,7 +9,7 @@ package com.hypergym.data
  * 手环端动作表是动作分类的唯一权威来源；手机端只做「按名字精确查表 + 少量历史兜底」，
  * 详见 [MuscleMap]。
  *
- * 本次生成：36 个动作，分组 胸/肩/背/腿/臂/核心
+ * 本次生成：38 个动作，分组 胸/肩/背/腿/臂/核心
  */
 internal object BandExercises {
 
@@ -36,7 +36,7 @@ internal object BandExercises {
         "哑铃推举" to "肩",
         "哑铃平举" to "肩",
         "哑铃弯举" to "臂",
-        "保加利亚蹲" to "腿",
+        "保加利亚分腿蹲" to "腿",
         "哑铃提踵" to "腿",
         "绳索下压" to "背",
         "卷腹" to "核心",
@@ -67,6 +67,8 @@ internal object BandExercises {
         "实力推" to "肩",
         "火箭推" to "腿",
         "杠铃弯举" to "臂",
+        "侧桥" to "核心",
+        "死虫" to "核心",
     )
 
     /** 当前手环动作表的动作数 */

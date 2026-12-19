@@ -1,6 +1,8 @@
 import file from '@system.file'
 
 var STORAGE_PATH = 'internal://files/training_data.json'
+var DRAFT_PATH = 'internal://files/training_draft.json'
+var OPS_PATH = 'internal://files/training_ops.log'
 
 /**
  * 手环上**只保留最近 N 次训练记录**（一次训练 = 一个日期）。
@@ -66,6 +68,12 @@ var cachedPrs = null
 /** 内存里已知的 sessions（日期 → {start, end, hr}）兜底缓存，同上 */
 var cachedSessions = null
 
+/** 内存里已知的课程列表（手机下发）兜底缓存，同上 */
+var cachedCourses = null
+
+/** 内存里已知的「动作 → 最近最常做的重量」兜底缓存，同上 */
+var cachedRecent = null
+
 /** 「PR 表为空」时返回空对象，调用方不必再判空 */
 function normalizePrs(raw) {
   if (!raw || typeof raw !== 'object') return {}
@@ -97,12 +105,18 @@ function readData(callback) {
       var records = (parsed && parsed.records) || {}
       var sessions = (parsed && parsed.sessions) || {}
       cachedSessions = sessions
+      var courses = (parsed && parsed.courses) || []
+      var recent = (parsed && parsed.recent) || {}
+      cachedCourses = courses
+      cachedRecent = recent
       // 启动就裁一次：上次运行攒下的旧记录不必等到下次保存才清
       pruneOldSessions(records, sessions)
       callback({
         records: records,
         prs: cachedPrs,
-        sessions: sessions
+        sessions: sessions,
+        courses: courses,
+        recent: recent
       })
     },
     fail: function() {
@@ -110,7 +124,9 @@ function readData(callback) {
       // 这里不置 readBroken —— 读取失败时后续保存仍会尝试写入，
       // 而写入本身若失败会走 callback(false)，不会造成静默覆盖。
       cachedSessions = {}
-      callback({ records: {}, prs: {}, sessions: {} })
+      cachedCourses = []
+      cachedRecent = {}
+      callback({ records: {}, prs: {}, sessions: {}, courses: [], recent: {} })
     }
   })
 }
@@ -131,18 +147,25 @@ function saveData(state, callback) {
   var records = (state && state.records) || {}
   // 调用方没带 sessions 时用内存里的兜底，避免把已有的 session 抹掉
   var sessions = (state && state.sessions) ? state.sessions : (cachedSessions || {})
+  // 调用方没带 courses/recent 时用内存兜底，避免把课程/最近重量抹掉
+  var courses = (state && state.courses) ? state.courses : (cachedCourses || [])
+  var recent = (state && state.recent) ? state.recent : (cachedRecent || {})
   // 每次保存顺手裁一次（就地修改，调用方的 int_records 同步变短）
   pruneOldSessions(records, sessions)
   // 调用方没带 prs 时用内存里的兜底，避免只关心记录的保存点把 PR 表抹掉
   var prs = state && state.prs ? normalizePrs(state.prs) : (cachedPrs || {})
   cachedPrs = prs
   cachedSessions = sessions
+  cachedCourses = courses
+  cachedRecent = recent
   var data = {
     app: 'strength-trainer',
-    version: 3,
+    version: 4,
     records: records,
     prs: prs,
-    sessions: sessions
+    sessions: sessions,
+    courses: courses,
+    recent: recent
   }
   file.writeText({
     uri: STORAGE_PATH,
@@ -152,4 +175,58 @@ function saveData(state, callback) {
   })
 }
 
-export default { readData: readData, saveData: saveData }
+/** 正在进行的训练草稿（防页面重建/闪退丢数据）：整场 session + 当前计划 + 每组 */
+function saveDraft(draft) {
+  try {
+    file.writeText({
+      uri: DRAFT_PATH,
+      text: JSON.stringify(draft),
+      fail: function() { }
+    })
+  } catch (e) { }
+}
+
+function clearDraft() {
+  try {
+    file.writeText({ uri: DRAFT_PATH, text: '{}', fail: function() { } })
+  } catch (e) { }
+}
+
+function readDraft(callback) {
+  try {
+    file.readText({
+      uri: DRAFT_PATH,
+      success: function(res) {
+        var d = null
+        try { d = JSON.parse(res.text) } catch (e) { d = null }
+        callback(d || null)
+      },
+      fail: function() { callback(null) }
+    })
+  } catch (e) { callback(null) }
+}
+
+/** 最近操作日志（定位崩溃/闪退用，环形 40 行） */
+function saveOps(text) {
+  try { file.writeText({ uri: OPS_PATH, text: text, fail: function() { } }) } catch (e) { }
+}
+
+function readOps(callback) {
+  try {
+    file.readText({
+      uri: OPS_PATH,
+      success: function(res) { callback((res && res.text) || '') },
+      fail: function() { callback('') }
+    })
+  } catch (e) { callback('') }
+}
+
+export default {
+  readData: readData,
+  saveData: saveData,
+  saveDraft: saveDraft,
+  clearDraft: clearDraft,
+  readDraft: readDraft,
+  saveOps: saveOps,
+  readOps: readOps
+}

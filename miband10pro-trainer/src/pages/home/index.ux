@@ -28,7 +28,19 @@
 
       <!-- ===== 屏1 记录列表 ===== -->
       <div class="s2">
-        <div class="rec-count-wrap" if="{{isCounting}}">
+        <!-- 课程选择（只在待做列表为空时，长按空白页弹出；点课程名直接应用） -->
+        <div class="course-page" if="{{showCourses}}">
+          <text class="course-title">选择课程</text>
+          <div class="course-list">
+            <div class="course-row" for="{{courseItems}}" onclick="selectCourse($idx)">
+              <text class="course-name">{{$item}}</text>
+            </div>
+          </div>
+          <div class="course-cancel" onclick="closeCourses">
+            <text class="course-cancel-text">取消</text>
+          </div>
+        </div>
+        <div class="rec-count-wrap" if="{{!showCourses && isCounting}}">
           <text class="rec-count-ex">{{countEx}} {{countWtText}}</text>
           <div class="rec-count-row">
             <div class="plan-wt-btn" onclick="decCount"><text class="plan-wt-arr">-</text></div>
@@ -47,7 +59,7 @@
           </div>
           <div class="plan-spacer"></div>
         </div>
-        <div class="rec-content" if="{{!isCounting && showRecList}}">
+        <div class="rec-content" if="{{!showCourses && !isCounting && showRecList}}">
           <div class="rec-timebar">
             <text class="rec-time">{{recTime}}</text>
           </div>
@@ -78,7 +90,7 @@
             </div>
           </div>
         </div>
-        <div class="rec-empty" if="{{!isCounting && showRecEmpty}}">
+        <div class="rec-empty" if="{{!showCourses && !isCounting && showRecEmpty}}" onlongpress="openCourses">
           <div class="rec-timebar">
             <text class="rec-time">{{recTime}}</text>
           </div>
@@ -87,7 +99,7 @@
             <text class="rec-empty-sub">在计划页增加项目</text>
           </div>
         </div>
-        <div class="rec-bottom" if="{{!isCounting}}">
+        <div class="rec-bottom" if="{{!showCourses && !isCounting}}">
           <div class="rec-btn-end" onclick="endTraining">
             <text class="rec-btn-end-text">结束</text>
           </div>
@@ -220,6 +232,15 @@
   .rec-btn-end { height: 72px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background-color: #ff3b30; padding: 0 44px; }
   .rec-btn-end-text { font-size: 26px; color: #ffffff; font-weight: 700; }
 
+  /* ===== 屏1 课程选择 ===== */
+  .course-page { width: 336px; height: 480px; background-color: #000000; display: flex; flex-direction: column; padding: 20px 16px; }
+  .course-title { font-size: 24px; line-height: 32px; color: #30d158; font-weight: 700; margin-bottom: 10px; flex-shrink: 0; }
+  .course-list { width: 304px; flex-grow: 1; display: flex; flex-direction: column; overflow: scroll; min-height: 0; }
+  .course-row { width: 304px; padding: 14px 12px; margin-bottom: 8px; background-color: #111111; border-radius: 14px; flex-shrink: 0; }
+  .course-name { font-size: 22px; line-height: 30px; color: #ffffff; font-weight: 600; }
+  .course-cancel { height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background-color: #111111; margin-top: 8px; flex-shrink: 0; }
+  .course-cancel-text { font-size: 22px; line-height: 30px; color: #ffffff; font-weight: 700; }
+
   /* ===== 屏2 今日 ===== */
   .today-page { width: 336px; height: 480px; background-color: #000000; display: flex; flex-direction: column; padding: 16px 14px; }
   .today-empty { width: 308px; height: 408px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -303,6 +324,8 @@ export default {
     todayEmpty: true,
     todayItems: [],
     todayVol: 0,
+    showCourses: false,
+    courseItems: [],
     dbgLines: []
   },
 
@@ -316,10 +339,12 @@ export default {
     // 整场信息（v1.0.74）：sessions[日期] = {start, end, hr: [[相对秒,bpm],…], interval: 5}
     this.int_sessions = {}
     this.int_session = null      // 正在进行的这一场：{date, start, end, hr}
-    this.int_hrTimer = null      // 每 5 秒一次的心率采样定时器
+    this.int_hrSubscribed = false // 是否已订阅心率推送（subscribeSample）
+    this.int_lastHrPushAt = 0    // 上一次把心率点写进 session 的时间（按 5 秒节流）
     this.int_setStart = 0        // 当前这一组「进入个数页面」的时间戳
-    this.int_savedBright = null
-    this.int_savedBrightMode = null
+    this.int_ops = []            // 最近操作（定位闪退用）
+    this.int_courses = []        // 手机下发的课程列表：[{name, items:[{ex, wt}]}]
+    this.int_recent = {}         // 手机下发的「动作 → 最近最常做的重量」
     this._initPlan()
     this._syncRecList()
     this._loadAndRefresh()
@@ -334,8 +359,22 @@ export default {
     if (this.int_pressTimer) { clearTimeout(this.int_pressTimer); this.int_pressTimer = null }
     if (this.int_logPressTimer) { clearTimeout(this.int_logPressTimer); this.int_logPressTimer = null }
     if (this.int_dbgTimer) { clearTimeout(this.int_dbgTimer); this.int_dbgTimer = null }
-    this._stopHrSampling()
+    this._unsubscribeHr()
     this._unlockScreen()
+  },
+
+  /** 切到后台/息屏：停心率订阅；回来时如果这一场还没结束再继续 */
+  onHide: function() {
+    this._logOp('hide: 停心率订阅')
+    this._unsubscribeHr()
+    this._unlockScreen()
+  },
+
+  onShow: function() {
+    if (this.int_session && !this.int_hrSubscribed) {
+      this._subscribeHr()
+      this._lockScreen()
+    }
   },
 
   /* ===== 联调诊断 ===== */
@@ -355,6 +394,11 @@ export default {
         else { code = 'B11'; txt = 'PR 表解析失败，已忽略' }
       }
       else if (raw.indexOf('ping-reply') >= 0) { code = 'B10'; txt = '收到手机回包 双向打通!' }
+      else if (raw.indexOf('course-sync') >= 0) {
+        var cn = this._applyCourseSync(raw)
+        code = 'B12'
+        txt = cn >= 0 ? ('课程已更新 ' + cn + ' 门') : '课程消息解析失败，已忽略'
+      }
       else { code = 'B09'; txt = '收到手机消息: ' + raw.slice(0, 36) }
     }
     else { return }
@@ -389,6 +433,85 @@ export default {
     // 所以这里重建一次屏3 列表，免得刚被裁掉的那天还留在屏幕上
     this._buildLog()
     return keys.length
+  },
+
+  /**
+   * 应用手机下发的课程列表（course-sync）：
+   * 手机已经完成全部抓取/解析/转换，这里只做「存下来 + 选课时显示」。
+   * 格式：{ type:'course-sync', courses:[{name, items:[{ex, wt}]}], recent:{动作:重量} }
+   * 返回课程数；解析失败返回 -1（保留原课程不动）。
+   */
+  _applyCourseSync: function(raw) {
+    var msg = null
+    try { msg = JSON.parse(raw) } catch (e) { msg = null }
+    if (!msg || msg.type !== 'course-sync' || !msg.courses || msg.courses.length === undefined) return -1
+    var courses = []
+    for (var i = 0; i < msg.courses.length; i++) {
+      var c = msg.courses[i]
+      if (!c || !c.name || !c.items || !c.items.length) continue
+      var items = []
+      for (var j = 0; j < c.items.length; j++) {
+        var it = c.items[j]
+        if (!it || !it.ex) continue
+        items.push({ ex: String(it.ex), wt: (typeof it.wt === 'number' && isFinite(it.wt) && it.wt > 0) ? it.wt : 0 })
+      }
+      if (items.length) courses.push({ name: String(c.name), items: items })
+    }
+    this.int_courses = courses
+    if (msg.recent && typeof msg.recent === 'object') {
+      var rec = {}
+      var keys = Object.keys(msg.recent)
+      for (var k = 0; k < keys.length; k++) {
+        var w = msg.recent[keys[k]]
+        if (typeof w === 'number' && isFinite(w) && w > 0) rec[keys[k]] = w
+      }
+      this.int_recent = rec
+    }
+    try { this._updateWeights() } catch (e) { }
+    if (this.showCourses) this.closeCourses() // 课程更新时关掉正在看的旧列表，避免索引错位
+    fileIO.saveData({ records: this.int_records, prs: this.int_prs, sessions: this.int_sessions, courses: this.int_courses, recent: this.int_recent })
+    this._logOp('收到课程: ' + courses.length + ' 门')
+    return courses.length
+  },
+
+  /** 长按空白待做页：列表为空、且有课程时，进入课程选择 */
+  openCourses: function() {
+    if (this.planItems.length > 0) return
+    if (!this.int_courses || !this.int_courses.length) return
+    var names = []
+    for (var i = 0; i < this.int_courses.length; i++) names.push(this.int_courses[i].name)
+    this.courseItems = names
+    this.showCourses = true
+    this._logOp('打开课程选择: ' + names.length + ' 门')
+    vibrator.vibrate({ mode: 'short' })
+  },
+
+  closeCourses: function() {
+    this.showCourses = false
+    this.courseItems = []
+  },
+
+  /** 点课程名直接应用：把课程内全部动作+重量加入待做列表（与手工添加的条目完全一样） */
+  selectCourse: function(idx) {
+    // 安全保护：待做列表非空时不允许用课程覆盖
+    if (this.planItems.length > 0) { this.closeCourses(); return }
+    var c = this.int_courses[idx]
+    if (!c || !c.items || !c.items.length) { this.closeCourses(); return }
+    var items = []
+    for (var i = 0; i < c.items.length && items.length < 15; i++) {
+      items.push({ ex: c.items[i].ex, wt: c.items[i].wt, setsDone: 0, setRecords: [] })
+    }
+    this.planItems = items
+    this.planCount = items.length
+    this.planItems = this.planItems.slice()
+    this.showCourses = false
+    this.courseItems = []
+    this.editingIdx = -1
+    this._syncRecList()
+    this._ensureSession()
+    this._saveDraft()
+    this._logOp('加载课程: ' + items.length + ' 个动作')
+    vibrator.vibrate({ mode: 'short' })
   },
 
   _dbgInit: function() {
@@ -453,6 +576,24 @@ export default {
     this.recTime = pad2(now.getHours()) + ':' + pad2(now.getMinutes())
   },
 
+  /** 最近操作日志（环形 40 行，写到本地文件，诊断页可看 / 出问题后可查） */
+  _logOp: function(txt) {
+    try {
+      var now = new Date()
+      var line = pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ':' + pad2(now.getSeconds()) + ' ' + txt
+      var arr = this.int_ops ? this.int_ops.slice() : []
+      arr.push(line)
+      while (arr.length > 40) arr.shift()
+      this.int_ops = arr
+      fileIO.saveOps(arr.join('\n'))
+    } catch (e) { }
+  },
+
+  _todayStr: function() {
+    var now = new Date()
+    return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate())
+  },
+
   _loadAndRefresh: function() {
     var self = this
     fileIO.readData(function(state) {
@@ -460,9 +601,27 @@ export default {
       // PR 表由手机下发，本地只负责存下来并在屏0 显示（老文件没有该字段 → 空表 → 下次同步全量补齐）
       self.int_prs = (state && state.prs) || {}
       self.int_sessions = (state && state.sessions) || {}
-      self._buildLog()
-      self._buildToday()
-      self._updateExDisplay()
+      self.int_courses = (state && state.courses) || []
+      self.int_recent = (state && state.recent) || {}
+      // 草稿恢复：页面被重建/闪退后再进来，把没结束的那一练接上（只认同一天的草稿）
+      fileIO.readDraft(function(d) {
+        try {
+          if (d && d.date === self._todayStr() && d.session && d.session.start && d.items && d.items.length) {
+            self.int_session = { date: d.date, start: d.session.start, end: 0, hr: d.session.hr || [] }
+            self.planItems = d.items
+            self.planCount = self.planItems.length
+            self.planItems = self.planItems.slice()
+            self.editingIdx = -1
+            self._syncRecList()
+            self._subscribeHr()
+            self._lockScreen()
+            self._logOp('恢复草稿: ' + self.planItems.length + ' 个动作')
+          }
+        } catch (e) { }
+        self._buildLog()
+        self._buildToday()
+        self._updateExDisplay()
+      })
     })
   },
 
@@ -509,9 +668,33 @@ export default {
   _updateWeights: function() {
     var ex = this.int_exNames[this.int_exIdx]
     this.int_weights = dataModule.getWeights(ex)
-    // 自重动作默认停在「自重」(下标 0)；其他动作默认停在第 2 项
-    this.int_wtIdx = (this.int_weights.length > 0 && this.int_weights[0] === 0) ? 0 : Math.min(1, this.int_weights.length - 1)
-    this.wtCurrent = this.int_weights.length > 0 ? this.int_weights[this.int_wtIdx] : 0
+    var weights = this.int_weights
+    var idx = 0
+    var bw = dataModule.isBodyweight(ex)
+    if (bw && weights.length > 0 && weights[0] === 0) {
+      idx = 0 // 自重动作默认仍是自重
+    } else {
+      // 默认重量 = 手机下发的「最近最常做的重量」；没有历史 → 20kg
+      var rec = this.int_recent ? this.int_recent[ex] : null
+      var target = (typeof rec === 'number' && isFinite(rec) && rec > 0) ? rec : 20
+      idx = -1
+      for (var i = 0; i < weights.length; i++) {
+        if (weights[i] <= 0) continue
+        if (weights[i] === target) { idx = i; break }
+      }
+      if (idx < 0) {
+        // 最近重量不在档位里（如老记录 100kg）→ 贴到最接近的合法档位
+        var best = -1, bestD = 1e9
+        for (var j = 0; j < weights.length; j++) {
+          if (weights[j] <= 0) continue
+          var d = Math.abs(weights[j] - target)
+          if (d < bestD) { bestD = d; best = j }
+        }
+        idx = best >= 0 ? best : 0
+      }
+    }
+    this.int_wtIdx = idx
+    this.wtCurrent = weights.length > 0 ? weights[idx] : 0
     this._applyWtText()
   },
 
@@ -601,12 +784,14 @@ export default {
   },
 
   addToPlan: function() {
-    if (this.planItems.length >= 10) { prompt.showToast({ message: '\u5df2\u8fbe\u4e0a\u965010\u9879' }); return }
+    if (this.planItems.length >= 15) { prompt.showToast({ message: '\u5df2\u8fbe\u4e0a\u965015\u9879' }); return }
     this._ensureSession()
     this.planItems.unshift({ ex: this.exCurrent, wt: this.wtCurrent, setsDone: 0, setRecords: [] })
     this.planCount = this.planItems.length
     this.planItems = this.planItems.slice()
     this._syncRecList()
+    this._saveDraft()
+    this._logOp('增加动作')
     prompt.showToast({ message: '\u5df2\u6dfb\u52a0' })
     vibrator.vibrate({ mode: 'short' })
   },
@@ -634,8 +819,8 @@ export default {
     if (this.isCounting) return
     if (this.delPending) return
     if (this.int_suppressTap) { this.int_suppressTap = false; return }
-    if (this.editingIdx === idx) { this.editingIdx = -1; this._syncRecList(); return }
-    if (this.editingIdx !== -1) { this.editingIdx = -1; this._syncRecList(); return }
+    if (this.editingIdx === idx) { this.editingIdx = -1; this._syncRecList(); this._saveDraft(); return }
+    if (this.editingIdx !== -1) { this.editingIdx = -1; this._syncRecList(); this._saveDraft(); return }
     this.startCount(idx)
   },
 
@@ -667,6 +852,8 @@ export default {
     this.isCounting = false
     this.countIdx = -1
     this._syncRecList()
+    this._saveDraft()
+    this._logOp('确认一组 reps=' + reps)
     vibrator.vibrate({ mode: 'short' })
   },
 
@@ -697,7 +884,7 @@ export default {
       self.int_session.end = endMs
       self.int_sessions[dateStr] = { start: self.int_session.start, end: endMs, hr: self.int_session.hr, interval: 5 }
     }
-    self._stopHrSampling()
+    self._unsubscribeHr()
     self._unlockScreen()
     if (!self.int_records[dateStr]) self.int_records[dateStr] = []
     for (var i = 0; i < self.planItems.length; i++) {
@@ -730,6 +917,8 @@ export default {
     fileIO.saveData({ records: self.int_records, prs: self.int_prs, sessions: self.int_sessions }, function(success) {
       if (success) {
         self.int_session = null
+        fileIO.clearDraft()
+        self._logOp('点结束，已保存')
         self.planItems = []; self.planCount = 0; self.planItems = self.planItems.slice()
         self.editingIdx = -1
         self._syncRecList()
@@ -737,12 +926,13 @@ export default {
         self._buildToday()
         self.swiperPage = 2
       } else {
+        self._logOp('保存失败')
         prompt.showToast({ message: '\u4fdd\u5b58\u5931\u8d25' })
       }
     })
   },
 
-  // ===== 整场计时 + 心率采样（v1.0.74） =====
+  // ===== 整场计时 + 心率订阅（v1.0.75：系统推送订阅代替 5 秒轮询） =====
 
   /** 第一次「添加动作」时开启整场（同一天已在进行的不重置） */
   _ensureSession: function() {
@@ -751,80 +941,94 @@ export default {
     var today = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
     if (this.int_session && this.int_session.date === today) return
     this.int_session = { date: today, start: nowMs, end: 0, hr: [] }
+    this.int_lastHrPushAt = 0
     this._lockScreen()
-    this._startHrSampling()
+    this._subscribeHr()
+    this._logOp('整场开始')
+    this._saveDraft()
   },
 
-  _startHrSampling: function() {
+  /** 订阅心率推送（1Hz 系统原生）；只每 5 秒存一个点，回调里不做重活 */
+  _subscribeHr: function() {
     var self = this
-    if (this.int_hrTimer) return
-    this._pollHr()
-    this.int_hrTimer = setInterval(function() { self._pollHr() }, 5000)
-  },
-
-  _stopHrSampling: function() {
-    if (this.int_hrTimer) { clearInterval(this.int_hrTimer); this.int_hrTimer = null }
-  },
-
-  /** 每 5 秒取一次最近的心率采样，记到当前 session.hr */
-  _pollHr: function() {
-    var self = this
-    if (!self.int_session) return
+    if (this.int_hrSubscribed || !this.int_session) return
     try {
-      health.getRecentSamples({
-        dataTypes: [health.DATA_TYPES.HEART_RATE],
-        success: function(res) {
-          try {
-            if (!self.int_session || !res || !res.length) return
-            var v = 0
-            for (var i = 0; i < res.length; i++) {
-              var it = res[i]
-              var dt = it && it.data !== undefined ? it.data : it
-              var val = (dt && typeof dt === 'object') ? dt.value : dt
-              if (typeof val === 'number' && val > 0) v = val
-            }
-            if (v > 0) {
-              var hr = self.int_session.hr
-              // [相对于整场开始的秒数, bpm] —— 用秒数而不是 13 位毫秒，消息小很多
-              var relSec = Math.max(0, Math.round((Date.now() - self.int_session.start) / 1000))
-              hr.push([relSec, Math.round(v)])
-              if (hr.length > 5000) hr.shift()
-            }
-          } catch (e) { }
-        },
-        fail: function() { }
+      this.int_hrSubscribed = true
+      health.subscribeSample({
+        dataType: health.DATA_TYPES.HEART_RATE,
+        callback: function(sample) { self._onHrSample(sample) },
+        fail: function(data, code) {
+          self.int_hrSubscribed = false
+          self._logOp('心率订阅失败 code=' + code)
+        }
       })
+      this._logOp('心率订阅已启动')
+    } catch (e) {
+      this.int_hrSubscribed = false
+      this._logOp('心率订阅异常: ' + (e && e.message ? e.message : e))
+    }
+  },
+
+  _unsubscribeHr: function() {
+    if (!this.int_hrSubscribed) return
+    this.int_hrSubscribed = false
+    try {
+      health.unsubscribeSample({ dataType: health.DATA_TYPES.HEART_RATE })
     } catch (e) { }
   },
 
-  /** 训练期间保持屏幕常亮 + 亮度调暗一点（开始时记住原亮度，结束恢复） */
-  _lockScreen: function() {
-    var self = this
+  /** 心率推送回调：只做最轻的事 —— 每 5 秒记一个点 [相对秒, bpm] */
+  _onHrSample: function(sample) {
     try {
-      brightness.getMode({ success: function(d) { self.int_savedBrightMode = d.mode } })
-      brightness.getValue({ success: function(d) { self.int_savedBright = d.value } })
-      setTimeout(function() {
-        try {
-          brightness.setKeepScreenOn({ keepScreenOn: true })
-          brightness.setMode({ mode: 0 })
-          brightness.setValue({ value: 80 })
-        } catch (e) { }
-      }, 150)
+      if (!this.int_session) return
+      var v = 0
+      if (sample && typeof sample === 'object') {
+        var val = sample.value
+        if (val === undefined && sample.data && typeof sample.data === 'object') val = sample.data.value
+        if (typeof val === 'number') v = val
+      } else if (typeof sample === 'number') v = sample
+      if (!(v > 0)) return
+      var now = Date.now()
+      if (now - this.int_session.start < 0) return
+      if (this.int_lastHrPushAt && now - this.int_lastHrPushAt < 4500) return
+      this.int_lastHrPushAt = now
+      var hr = this.int_session.hr
+      hr.push([Math.max(0, Math.round((now - this.int_session.start) / 1000)), Math.round(v)])
+      if (hr.length > 2000) hr.shift()
     } catch (e) { }
+  },
+
+  /** 训练期间保持屏幕常亮（v1.0.75 起不再改亮度/模式，少两个不确定的系统调用） */
+  _lockScreen: function() {
+    try { brightness.setKeepScreenOn({ keepScreenOn: true, fail: function() { } }) } catch (e) { }
   },
 
   _unlockScreen: function() {
+    try { brightness.setKeepScreenOn({ keepScreenOn: false, fail: function() { } }) } catch (e) { }
+  },
+
+  /** 草稿：整场 session + 当前计划（含每组） → 页面被重建/闪退后能恢复 */
+  _saveDraft: function() {
+    if (!this.int_session) return
     try {
-      brightness.setKeepScreenOn({ keepScreenOn: false })
-      if (this.int_savedBrightMode !== null && this.int_savedBrightMode !== undefined) {
-        brightness.setMode({ mode: this.int_savedBrightMode })
+      var items = []
+      for (var i = 0; i < this.planItems.length; i++) {
+        var it = this.planItems[i]
+        var recs = []
+        var sr = it.setRecords || []
+        for (var k = 0; k < sr.length; k++) {
+          var s = sr[k]
+          recs.push({ set: s.set, reps: s.reps, volume: s.volume, weight: s.weight, start: s.start, done: s.done })
+        }
+        items.push({ ex: it.ex, wt: it.wt, setsDone: it.setsDone || 0, setRecords: recs })
       }
-      if (this.int_savedBright !== null && this.int_savedBright !== undefined) {
-        brightness.setValue({ value: this.int_savedBright })
-      }
+      fileIO.saveDraft({
+        v: 1,
+        date: this.int_session.date,
+        session: { start: this.int_session.start, hr: this.int_session.hr },
+        items: items
+      })
     } catch (e) { }
-    this.int_savedBrightMode = null
-    this.int_savedBright = null
   },
 
   onSwiperChange: function(e) {
@@ -834,9 +1038,27 @@ export default {
       return
     }
     this.swiperPage = e.index
+    // 离开屏1 时关掉课程选择
+    if (this.showCourses && e.index !== 1) {
+      this.showCourses = false
+      this.courseItems = []
+    }
     if (e.index === 3) {
       this._dbgRun()
+      this._dbgShowOps()
     }
+  },
+
+  /** 进入诊断页时把最近操作日志（定位闪退用）追加到诊断列表 */
+  _dbgShowOps: function() {
+    var self = this
+    fileIO.readOps(function(text) {
+      if (!text) return
+      var lines = text.split('\n')
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i]) self._dbgLog('B20', lines[i])
+      }
+    })
   },
 
   onItemTouchStart: function(idx) {
@@ -902,6 +1124,8 @@ export default {
     this.editingIdx = -1
     this.delPending = true
     this._syncRecList()
+    this._saveDraft()
+    this._logOp('删除动作')
     var self = this
     setTimeout(function() { self.delPending = false }, 300)
   },
