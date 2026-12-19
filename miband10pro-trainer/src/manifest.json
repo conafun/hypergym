@@ -1,8 +1,8 @@
 {
   "package": "com.hypergym",
   "name": "HyperGym",
-  "versionName": "1.0.77",
-  "versionCode": 77,
+  "versionName": "1.0.78",
+  "versionCode": 78,
   "minPlatformVersion": 1200,
   "icon": "/common/icon.png",
   "deviceTypeList": ["watch"],

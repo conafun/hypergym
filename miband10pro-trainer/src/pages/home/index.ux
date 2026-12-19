@@ -7,7 +7,7 @@
         <div class="plan-ex-area" ontouchstart="onExTouchStart" ontouchmove="onExTouchMove" ontouchend="onExTouchEnd">
           <div class="cat-dot" style="background-color: {{catColor}}"></div>
           <text class="plan-ex-above">{{exAbove}}</text>
-          <text class="plan-ex-current">{{exCurrent}}</text>
+          <text class="{{exCurrentCls}}">{{exCurrent}}</text>
           <text class="plan-ex-below">{{exBelow}}</text>
         </div>
         <div class="plan-wt-area">
@@ -170,6 +170,8 @@
   .cat-dot { position: absolute; left: 14px; top: 24px; width: 14px; height: 14px; border-radius: 7px; }
   .plan-ex-above { font-size: 20px; color: #333333; font-weight: 500; margin-bottom: 6px; }
   .plan-ex-current { font-size: 52px; color: #ffffff; font-weight: 700; }
+  /* 长动作名（如「保加利亚分腿蹲」8 字）：52px 宽 416px 会超出 336px 屏幕，缩到 38px（约 304px）刚好一行居中显示 */
+  .plan-ex-current-long { font-size: 38px; }
   .plan-ex-below { font-size: 20px; color: #333333; font-weight: 500; margin-top: 6px; }
   .plan-wt-area { width: 336px; height: 100px; display: flex; flex-direction: row; align-items: center; justify-content: center; margin-top: 20px; }
   /* 屏0 的 PR 参考行。
@@ -299,6 +301,7 @@ export default {
     planCount: 0,
     exAbove: '',
     exCurrent: '',
+    exCurrentCls: 'plan-ex-current',
     exBelow: '',
     prText: '',
     catColor: '#9CCFBF',
@@ -708,8 +711,10 @@ export default {
 
   _updateExDisplay: function() {
     var len = this.int_exNames.length
-    if (len === 0) { this.exCurrent = ''; this.exAbove = ''; this.exBelow = ''; this.prText = ''; return }
+    if (len === 0) { this.exCurrent = ''; this.exAbove = ''; this.exBelow = ''; this.prText = ''; this.exCurrentCls = 'plan-ex-current'; return }
     this.exCurrent = this.int_exNames[this.int_exIdx]
+    // 长动作名（≥6 字）用较小的字号，保证在 336px 屏宽内一行完整显示
+    this.exCurrentCls = String(this.exCurrent).length >= 6 ? 'plan-ex-current plan-ex-current-long' : 'plan-ex-current'
     this.exAbove = this.int_exNames[(this.int_exIdx - 1 + len) % len]
     this.exBelow = this.int_exNames[(this.int_exIdx + 1) % len]
     this.prText = this._prLabel(this.exCurrent)

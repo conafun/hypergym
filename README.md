@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/数据传输-XMS%20Wearable%20SDK-orange" alt="Transport">
   <img src="https://img.shields.io/badge/动作库-1324个动作-red" alt="Exercises">
   <img src="https://img.shields.io/badge/手机端-v3.1.31%20%2838%29-blue" alt="Phone version">
-  <img src="https://img.shields.io/badge/手环端-v1.0.77%20%2877%29-brightgreen" alt="Band version">
+  <img src="https://img.shields.io/badge/手环端-v1.0.78%20%2878%29-brightgreen" alt="Band version">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License">
 </p>
 
@@ -73,7 +73,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 - **手环端**（小米手环 10 Pro / Vela OS）：在手环上选择动作、记录每组重量和次数，长按历史记录一键发送到手机。
 - **手机端**（Android / HyperOS）：接收数据后，以暖橙白卡风格的现代 UI 展示训练统计、肌群分布、训练日记和 1324 个标准动作的教学库。
 
-当前版本：**手机端 v3.1.31**（versionCode 38） / **手环端 v1.0.77**（versionCode 77），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
+当前版本：**手机端 v3.1.31**（versionCode 38） / **手环端 v1.0.78**（versionCode 78），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
 
 > ⚠️ **手环 rpk 的签名方式已定死，禁止修改。**
 > 一旦 rpk 的签名与手机 APK 不一致，两个设备会**彻底无法通信**，而且这个问题**不留任何源码痕迹**。
@@ -200,7 +200,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 
 ## 手环端界面（Vela 快应用）
 
-手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.77**，versionCode 77）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
+手环端为 `miband10pro-trainer`（Vela OS 快应用，`com.hypergym`，versionName **1.0.78**，versionCode 78）。主界面是一个横向滑动容器，**左右滑动切换 5 屏**。
 
 <table>
 <tr>
@@ -304,7 +304,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 | **权限** | 蓝牙（`BLUETOOTH` / `BLUETOOTH_ADMIN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`）+ 定位（老系统扫描需要） | — |
 | **动作库** | 1324 个动作随包分发：1324 条 JSON + 1324 个演示视频 + 1324 张图示 | — |
 | **手环端** | Vela OS 快应用（aiot-toolkit，`npm run release` 打包） | aiot-toolkit 2.0.5 |
-| **应用版本** | 手机 3.1.31 / versionCode 38 ｜ 手环 1.0.77 / versionCode 77 | — |
+| **应用版本** | 手机 3.1.31 / versionCode 38 ｜ 手环 1.0.78 / versionCode 78 | — |
 
 ---
 
@@ -356,7 +356,7 @@ hypergym/
 ├── miband10pro-trainer/            # 手环端 Vela 快应用（屏0~屏4 + 汇总页）
 │   ├── src/
 │   │   ├── app.ux                  # 应用入口
-│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.77、路由、features
+│   │   ├── manifest.json           # 清单：包名 com.hypergym、1.0.78、路由、features
 │   │   ├── config-watch.json       # 手表端编译配置
 │   │   ├── common/
 │   │   │   ├── data.js             # 38 个动作定义（动作名 / 部位 / 重量范围 / 步进 / 自重档）
@@ -904,6 +904,15 @@ mipmap-anydpi-v26/
 
 ## 更新记录
 
+### 手环端 v1.0.78（versionCode 78） ｜ 手机端 3.1.31（versionCode 38）
+
+**屏0 长动作名超屏修复**
+
+- 屏0 .plan-ex-current（52px）遇到 8 字动作名「保加利亚分腿蹲」宽 364px > 336px 屏宽 → 溢出
+- 新增 .plan-ex-current-long 38px：仅当动作名 ≥ 6 字时套用（其它动作保持 52px 不变）
+- 浏览器按手环 336×480 复刻测量：52px 文字宽 364.0px（溢出）→ 38px 文字宽 266.0px，一行居中完整显示
+- 屏1 待做列表未改（你确认显示还好）
+
 ### 手机端 v3.1.31（versionCode 38） ｜ 手环端 v1.0.77（versionCode 77）
 
 **课程同步复查修复（小改动）**
@@ -1429,7 +1438,7 @@ v3.1.14 的图标在垂直方向是居中的，但水平方向整体右移了 **
 | B-2 | **自动诊断挂在屏3 而不是屏4** | 在「历史」页会自动打印一次诊断日志，反而在「联调诊断」页不动 | `onSwiperChange` 里判断的是 `e.index === 3`，而诊断页是第 5 屏（下标 4） |
 | B-3 | **编辑重量不校验上限、也能减到 0** | 长按编辑时一直按 `+` 可以超出该动作的最大重量；非自重动作也能减到 0，显示成「自重」 | `incWt/decWt` 只夹了数组下标的下界，没夹 `maxWt` |
 | B-4 | **计次无上限** | `+` 按钮长按连续触发，手抖多按几下没盯住就记成 100 次 | `incCount` 无上限（`decCount` 有下限 1），`volume = 重量 × 次数` 无校验 —— 一条 100 次的记录会把当天容量抬得极高，直接影响统计与热力图颜色 |
-| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.77 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
+| B-5 | **`package.json` 版本号没跟着走** | 包描述里还是 `version: 1.0.0`，与 `manifest.json` 的 1.0.78 不一致 | `build-debug.ps1 -Bump` 只改 `manifest.json`；`package.json` 的 version 不参与打包 |
 | B-6 | 界面图为按 `.ux` 源码还原的**示意图**，非真机截图 | — | 手环无法截图，图由源码尺寸/配色复刻 |
 
 **手机端**
