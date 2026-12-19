@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/手机-Android%20Kotlin%20Compose-blue" alt="Phone">
   <img src="https://img.shields.io/badge/数据传输-XMS%20Wearable%20SDK-orange" alt="Transport">
   <img src="https://img.shields.io/badge/动作库-1324个动作-red" alt="Exercises">
-  <img src="https://img.shields.io/badge/手机端-v3.1.31%20%2838%29-blue" alt="Phone version">
+  <img src="https://img.shields.io/badge/手机端-v3.1.32%20%2839%29-blue" alt="Phone version">
   <img src="https://img.shields.io/badge/手环端-v1.0.78%20%2878%29-brightgreen" alt="Band version">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License">
 </p>
@@ -73,7 +73,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 - **手环端**（小米手环 10 Pro / Vela OS）：在手环上选择动作、记录每组重量和次数，长按历史记录一键发送到手机。
 - **手机端**（Android / HyperOS）：接收数据后，以暖橙白卡风格的现代 UI 展示训练统计、肌群分布、训练日记和 1324 个标准动作的教学库。
 
-当前版本：**手机端 v3.1.31**（versionCode 38） / **手环端 v1.0.78**（versionCode 78），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
+当前版本：**手机端 v3.1.32**（versionCode 39） / **手环端 v1.0.78**（versionCode 78），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
 
 > ⚠️ **手环 rpk 的签名方式已定死，禁止修改。**
 > 一旦 rpk 的签名与手机 APK 不一致，两个设备会**彻底无法通信**，而且这个问题**不留任何源码痕迹**。
@@ -304,7 +304,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 | **权限** | 蓝牙（`BLUETOOTH` / `BLUETOOTH_ADMIN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`）+ 定位（老系统扫描需要） | — |
 | **动作库** | 1324 个动作随包分发：1324 条 JSON + 1324 个演示视频 + 1324 张图示 | — |
 | **手环端** | Vela OS 快应用（aiot-toolkit，`npm run release` 打包） | aiot-toolkit 2.0.5 |
-| **应用版本** | 手机 3.1.31 / versionCode 38 ｜ 手环 1.0.78 / versionCode 78 | — |
+| **应用版本** | 手机 3.1.32 / versionCode 39 ｜ 手环 1.0.78 / versionCode 78 | — |
 
 ---
 
@@ -425,7 +425,7 @@ export ANDROID_HOME=/path/to/android-sdk
 >
 > ⚠️ **`assembleRelease` 会先自增版本号再构建**：读 `version.properties` → `versionCode +1`、`patch +1`
 > → **写回文件** → 用新版本号构建。所以跑一次 release，产出的是**下一个版本**（例如仓库当前是
-> 3.1.31/38，跑完会得到 **3.1.32/39** 且 `version.properties` 已被改写）。
+> 3.1.32/39，跑完会得到 **3.1.33/40** 且 `version.properties` 已被改写）。
 > 日常出 debug 包不会自增；`build-debug.ps1 -Bump` 是另一套（走 `assembleDebug`，只 +1 一次）。
 
 ### 手环端（Vela 快应用）
@@ -903,6 +903,21 @@ mipmap-anydpi-v26/
 ---
 
 ## 更新记录
+
+### 手机端 v3.1.32（versionCode 39） ｜ 手环端 1.0.78（versionCode 78）
+
+**修复：同一天多场力量训练 → 后一场覆盖前一场的 session（早上心率丢失）**
+
+- 现象：2026-12-19 早上练了一大场（42 组），下午试课程又做了 2 组；手机上一天只存一个 session，
+  下午这场把早上的开始时间/时长/心率覆盖了 → intervals 活动时间变成 15:59、110 秒，早上心率流消失
+- TrainingDay.session → sessions: List<SessionInfo>；合并时按 start 取并集（同场去重、信息更全者留）
+  解析兼容旧格式 session 单数 与 新格式 sessions 数组；落盘写 sessions
+- IntervalsSync.syncDay：一天多场 → 按场次切开，各组按 startMs 归入所在场次（无时间戳归第一场、窗口外取最近），
+  每场各成一个活动：第 1 场沿用 hypergym-{date}，第 2 场起 hypergym-{date}-2、-3 …
+  （各自的开始时间/时长/心率流/组时间线/描述；单场或没有场次的老数据行为完全不变）
+- 重读历史行（每次同步是追加写）→ 并集能恢复被覆盖的早上 session → 「补传全部历史」即可把早上那场恢复、
+  下午 2 组变成 -2 的新活动
+- S05b 日志改为显示场次数与每场时间/心率点数
 
 ### 手环端 v1.0.78（versionCode 78） ｜ 手机端 3.1.31（versionCode 38）
 

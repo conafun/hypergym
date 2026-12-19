@@ -381,12 +381,77 @@ object IntervalsSync {
         }
     }
 
-    /** 同步一天：当天已有 external_id 的活动就 PUT 更新，否则 POST 新建；有 session/HR 时再挂心率流 */
+    /**
+     * 同一天有多场时，按场次切开：每场带自己的 session（开始/结束/心率）各成一个活动。
+     * 每组按 startMs 归属场次（落在 [start,end] 内）；没有时间戳的组归第一场；窗口外的找最近场次。
+     * 返回 (原场次下标, 该场的 day)。一天只有一场 / 没有场次 → 原样返回 (0, day)，行为与之前一致。
+     */
+    private fun splitBySessions(day: TrainingDay): List<Pair<Int, TrainingDay>> {
+        val sessions = day.sessions.filter { it.startMs > 0L && it.endMs > it.startMs }.sortedBy { it.startMs }
+        if (sessions.size <= 1) return listOf(0 to day)
+        val buckets = Array(sessions.size) { ArrayList<ExerciseRecord>() }
+        for (r in day.records) {
+            val grouped = Array(sessions.size) { ArrayList<SetRecord>() }
+            for (st in r.sets) grouped[indexOfSession(st, sessions)].add(st)
+            for (i in sessions.indices) if (grouped[i].isNotEmpty()) buckets[i].add(r.copy(sets = grouped[i]))
+        }
+        val out = ArrayList<Pair<Int, TrainingDay>>()
+        for (i in sessions.indices) {
+            if (buckets[i].isEmpty()) continue
+            out.add(i to TrainingDay(day.date, buckets[i].toList(), day.rawJson, listOf(sessions[i])))
+        }
+        return if (out.isEmpty()) listOf(0 to day) else out
+    }
+
+    private fun indexOfSession(st: SetRecord, sessions: List<SessionInfo>): Int {
+        val t = st.startMs ?: return 0
+        for (i in sessions.indices) {
+            if (t >= sessions[i].startMs && t <= sessions[i].endMs) return i
+        }
+        var best = 0
+        var bestD = Long.MAX_VALUE
+        for (i in sessions.indices) {
+            val d = when {
+                t < sessions[i].startMs -> sessions[i].startMs - t
+                t > sessions[i].endMs -> t - sessions[i].endMs
+                else -> 0L
+            }
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
+
+    private fun sliceExternalId(date: String, sessionIndex: Int): String =
+        if (sessionIndex == 0) "hypergym-$date" else "hypergym-$date-${sessionIndex + 1}"
+
+    /**
+     * 同步一天：当天已有 external_id 的活动就 PUT 更新，否则 POST 新建；有 session/HR 时再挂心率流。
+     * 同一天多场 → 每场一个活动：第 1 场仍用 hypergym-{date}（更新原来的那条），
+     * 第 2 场起用 hypergym-{date}-2、-3 …（各自新建/更新，心率/时间线分开显示）。
+     */
     fun syncDay(day: TrainingDay, apiKey: String, athleteId: String): SyncOutcome {
         val cfgAthlete = athleteId.ifBlank { DEFAULT_ATHLETE }
-        val payload = buildPayload(day)
-        val externalId = payload.getString("external_id")
+        val slices = splitBySessions(day)
+        if (slices.size <= 1) {
+            val (i, sl) = slices.firstOrNull() ?: (0 to day)
+            return syncSlice(sl, sliceExternalId(day.date, i), cfgAthlete, apiKey)
+        }
+        var okCount = 0
+        var firstFailure: String? = null
+        for ((i, sl) in slices) {
+            val res = syncSlice(sl, sliceExternalId(day.date, i), cfgAthlete, apiKey)
+            if (res.ok) okCount++ else if (firstFailure == null) firstFailure = res.message
+        }
+        return if (okCount == slices.size) {
+            SyncOutcome(true, "同一天 ${slices.size} 场，全部同步成功（已按场次拆开）", null)
+        } else {
+            SyncOutcome(false, "同一天 ${slices.size} 场，成功 $okCount 场；失败：${firstFailure ?: "?"}", null)
+        }
+    }
 
+    /** 同步单独一场（或没有场次的老记录）：payload 的 external_id 由调用方指定 */
+    private fun syncSlice(day: TrainingDay, externalId: String, cfgAthlete: String, apiKey: String): SyncOutcome {
+        val payload = buildPayload(day).put("external_id", externalId)
         val (lookupOk, existingId) = findActivityId(day.date, externalId, apiKey, cfgAthlete)
         if (!lookupOk) return SyncOutcome(false, "查询当天活动失败（网络或鉴权）")
 

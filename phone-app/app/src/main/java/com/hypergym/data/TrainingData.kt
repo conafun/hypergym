@@ -46,8 +46,15 @@ data class TrainingDay(
     val date: String,        // "YYYY-MM-DD"，存储层以它做主键去重
     val records: List<ExerciseRecord>,
     val rawJson: String,     // 原始行，落盘/重写时原样使用
-    val session: SessionInfo? = null
+    /**
+     * 当天的全部训练场次（按 start 升序）。
+     * 2026-12-19 起支持「同一天多场」：以前这里只有一个 session，当天第二场会把它覆盖掉，
+     * 导致 intervals.icu 活动的开始时间/时长/心率被换成第二场的（早上那场的心率就没了）。
+     */
+    val sessions: List<SessionInfo> = emptyList()
 ) {
+    /** 兼容旧代码：取最早的一场（单场天就是唯一那场） */
+    val session: SessionInfo? get() = sessions.firstOrNull()
     fun totalVolume(): Double = records.sumOf { ex -> ex.sets.sumOf { it.volume } }
     fun totalSets(): Int = records.sumOf { it.sets.size }
     fun exerciseCount(): Int = records.size
@@ -96,12 +103,30 @@ object TrainingParser {
                 )
             }
         }
-        return TrainingDay(date, records, text, parseSession(obj))
+        return TrainingDay(date, records, text, parseSessions(obj))
     }
 
-    /** { session: { start, end, hr: [[tMs,bpm], ...] } }（老数据没有 → null） */
-    private fun parseSession(obj: JSONObject): SessionInfo? {
-        val se = obj.optJSONObject("session") ?: return null
+    /**
+     * 解析当天的场次：
+     * - 新格式 "sessions": [ {start,end,hr}, … ]（2026-12-19 起）
+     * - 老格式 "session": {…}（单数；老手环/老数据）→ 当成一场
+     */
+    private fun parseSessions(obj: JSONObject): List<SessionInfo> {
+        val out = ArrayList<SessionInfo>()
+        val arr = obj.optJSONArray("sessions")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { parseSessionObj(it) }?.let { out.add(it) }
+            }
+        }
+        if (out.isEmpty()) {
+            obj.optJSONObject("session")?.let { parseSessionObj(it) }?.let { out.add(it) }
+        }
+        return out.distinctBy { it.startMs }.sortedBy { it.startMs }
+    }
+
+    /** { start, end, hr: [[tMs,bpm], ...] }（老数据没有 → null） */
+    private fun parseSessionObj(se: JSONObject): SessionInfo? {
         val start = se.optLong("start", 0L)
         val end = se.optLong("end", 0L)
         if (start <= 0L || end <= 0L) return null
@@ -194,7 +219,17 @@ object TrainingMerger {
             merged[k] = if (old == null) r else r.copy(sets = unionSets(old.sets, r.sets))
         }
 
-        val folded = TrainingDay(incoming.date, merged.values.toList(), incoming.rawJson, incoming.session ?: base.session)
+        // 场次：并集（同一天多场都要保留；同一场重复收到按 start 去重，留信息更全的那份）
+        // 以前这里写的是 `incoming.session ?: base.session` → 当天第二场会把第一场覆盖掉。
+        val byStart = LinkedHashMap<Long, SessionInfo>()
+        for (s in base.sessions + incoming.sessions) {
+            val old = byStart[s.startMs]
+            if (old == null || s.hr.size > old.hr.size || (s.hr.size == old.hr.size && s.endMs > old.endMs)) {
+                byStart[s.startMs] = s
+            }
+        }
+        val allSessions = byStart.values.sortedBy { it.startMs }
+        val folded = TrainingDay(incoming.date, merged.values.toList(), incoming.rawJson, allSessions)
         // 落盘用的 rawJson 必须换成「合并后的完整快照」，
         // 否则 persistAll 重写分片时会把当天只剩最后一次收到的部分数据写出去
         return folded.copy(rawJson = toJson(folded))
@@ -225,16 +260,19 @@ object TrainingMerger {
             .put("type", "training-records")
             .put("date", day.date)
             .put("records", recordsArr)
-        day.session?.let { se ->
-            val hr = JSONArray()
-            for (p in se.hr) hr.put(JSONArray().put(p.tMs).put(p.bpm))
-            out.put(
-                "session",
-                JSONObject()
-                    .put("start", se.startMs)
-                    .put("end", se.endMs)
-                    .put("hr", hr)
-            )
+        if (day.sessions.isNotEmpty()) {
+            val sArr = JSONArray()
+            for (se in day.sessions) {
+                val hr = JSONArray()
+                for (p in se.hr) hr.put(JSONArray().put(p.tMs).put(p.bpm))
+                sArr.put(
+                    JSONObject()
+                        .put("start", se.startMs)
+                        .put("end", se.endMs)
+                        .put("hr", hr)
+                )
+            }
+            out.put("sessions", sArr)
         }
         return out.toString()
     }

@@ -76,12 +76,18 @@ class MainActivity : ComponentActivity() {
                             addLog("S05 已落盘 date=${r.date} | ${r.reason} | 共${r.dayCount}天 ${r.fileCount}个文件(${r.totalLines}行)")
                             // 手环 v1.0.74 起会带整场时间 + 每组时间戳 + 整场心率，打一行确认收到了
                             r.date?.let { d ->
-                                val se = recordStore.snapshotDays().firstOrNull { it.date == d }?.session
-                                if (se != null) {
+                                val day0 = recordStore.snapshotDays().firstOrNull { it.date == d }
+                                val ses = day0?.sessions.orEmpty()
+                                if (ses.isNotEmpty()) {
                                     val f = SimpleDateFormat("HH:mm", Locale.getDefault())
-                                    val timed = recordStore.snapshotDays().firstOrNull { it.date == d }
-                                        ?.records?.any { rec -> rec.sets.any { it.startMs != null } } == true
-                                    addLog("S05b 整场 ${f.format(Date(se.startMs))}–${f.format(Date(se.endMs))} · 心率 ${se.hr.size} 点" + (if (timed) " · 含每组时间" else ""))
+                                    val timed = day0?.records?.any { rec -> rec.sets.any { it.startMs != null } } == true
+                                    val desc = if (ses.size == 1) {
+                                        val se = ses[0]
+                                        "整场 ${f.format(Date(se.startMs))}–${f.format(Date(se.endMs))} · 心率 ${se.hr.size} 点"
+                                    } else {
+                                        ses.joinToString(" / ") { f.format(Date(it.startMs)) + "–" + f.format(Date(it.endMs)) + "·" + it.hr.size + "点" }
+                                    }
+                                    addLog("S05b ${if (ses.size > 1) ses.size.toString() + " 场: " else ""}$desc" + (if (timed) " · 含每组时间" else ""))
                                 }
                             }
                             // 落盘成功后，把手里的 PR 全量表回传给手环（手环屏0 用它显示「PR xxkg」参考值）。
