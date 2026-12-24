@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/手机-Android%20Kotlin%20Compose-blue" alt="Phone">
   <img src="https://img.shields.io/badge/数据传输-XMS%20Wearable%20SDK-orange" alt="Transport">
   <img src="https://img.shields.io/badge/动作库-1324个动作-red" alt="Exercises">
-  <img src="https://img.shields.io/badge/手机端-v3.1.32%20%2839%29-blue" alt="Phone version">
+  <img src="https://img.shields.io/badge/手机端-v3.1.33%20%2840%29-blue" alt="Phone version">
   <img src="https://img.shields.io/badge/手环端-v1.0.78%20%2878%29-brightgreen" alt="Band version">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License">
 </p>
@@ -73,7 +73,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 - **手环端**（小米手环 10 Pro / Vela OS）：在手环上选择动作、记录每组重量和次数，长按历史记录一键发送到手机。
 - **手机端**（Android / HyperOS）：接收数据后，以暖橙白卡风格的现代 UI 展示训练统计、肌群分布、训练日记和 1324 个标准动作的教学库。
 
-当前版本：**手机端 v3.1.32**（versionCode 39） / **手环端 v1.0.78**（versionCode 78），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
+当前版本：**手机端 v3.1.33**（versionCode 40） / **手环端 v1.0.78**（versionCode 78），底部 5 个页签：**数据 / 肌群 / 日记 / 动作 / 传输**。
 
 > ⚠️ **手环 rpk 的签名方式已定死，禁止修改。**
 > 一旦 rpk 的签名与手机 APK 不一致，两个设备会**彻底无法通信**，而且这个问题**不留任何源码痕迹**。
@@ -304,7 +304,7 @@ HyperGym 是一套**手环 + 手机**协同的力量训练记录系统：
 | **权限** | 蓝牙（`BLUETOOTH` / `BLUETOOTH_ADMIN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`）+ 定位（老系统扫描需要） | — |
 | **动作库** | 1324 个动作随包分发：1324 条 JSON + 1324 个演示视频 + 1324 张图示 | — |
 | **手环端** | Vela OS 快应用（aiot-toolkit，`npm run release` 打包） | aiot-toolkit 2.0.5 |
-| **应用版本** | 手机 3.1.32 / versionCode 39 ｜ 手环 1.0.78 / versionCode 78 | — |
+| **应用版本** | 手机 3.1.33 / versionCode 40 ｜ 手环 1.0.78 / versionCode 78 | — |
 
 ---
 
@@ -425,7 +425,7 @@ export ANDROID_HOME=/path/to/android-sdk
 >
 > ⚠️ **`assembleRelease` 会先自增版本号再构建**：读 `version.properties` → `versionCode +1`、`patch +1`
 > → **写回文件** → 用新版本号构建。所以跑一次 release，产出的是**下一个版本**（例如仓库当前是
-> 3.1.32/39，跑完会得到 **3.1.33/40** 且 `version.properties` 已被改写）。
+> 3.1.33/40，跑完会得到 **3.1.34/41** 且 `version.properties` 已被改写）。
 > 日常出 debug 包不会自增；`build-debug.ps1 -Bump` 是另一套（走 `assembleDebug`，只 +1 一次）。
 
 ### 手环端（Vela 快应用）
@@ -903,6 +903,16 @@ mipmap-anydpi-v26/
 ---
 
 ## 更新记录
+
+### 手机端 v3.1.33（versionCode 40） ｜ 手环端 1.0.78（versionCode 78）
+
+**小米运动健康同步：新增「手环同步数据」触发点（每晚 22:00 定时的兜底保留）**
+
+- 手环→手机发送训练记录并成功落盘后（与 PR 回传、intervals 活动上传、课程同步同一个时机）：
+  若已登录小米运动健康 → 同时调用 syncMiWellness(3) 把最近 3 天小米运动健康数据 → intervals Wellness
+- 后台线程，失败只记 W 日志（W30/W32/W34），不影响力量训练上传/课程同步；miSyncing 防重复
+- 原 WorkManager 每晚 22:00 定时 + 开 App 补跑仍保留当兜底
+- 只改 APK（手机端），手环 RPK 不用动
 
 ### 手机端 v3.1.32（versionCode 39） ｜ 手环端 1.0.78（versionCode 78）
 

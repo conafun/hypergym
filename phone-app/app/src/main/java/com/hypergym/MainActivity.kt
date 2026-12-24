@@ -97,6 +97,9 @@ class MainActivity : ComponentActivity() {
                             autoSyncToIntervals(r.date)
                             // 双向同步：顺带从 intervals 拉最新「力量训练」课程 → 转换后发给手环
                             syncCoursesToBand(nodeId)
+                            // 手环数据同步作为触发点：顺带把小米运动健康 → intervals Wellness 也同步一遍。
+                            // （后台线程；失败只记 W 日志，不影响力量训练/课程链路；已登录才触发）
+                            if (MiFitness.hasCreds(this)) syncMiWellness(3)
                         } else {
                             addLog("S06 ${r.reason}")
                         }
